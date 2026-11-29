@@ -100,6 +100,8 @@ label.lbl{display:block;font-size:.82rem;color:var(--ink2);margin:10px 0 4px;fon
 .ease{min-width:96px;border:0;border-radius:11px;padding:8px 14px 9px;cursor:pointer;color:#fff;font-weight:700;display:flex;flex-direction:column;align-items:center;line-height:1.3}
 .ease small{font-weight:400;font-size:.78rem;opacity:.92}
 .ease.e1{background:var(--again)} .ease.e2{background:var(--hard)} .ease.e3{background:var(--good)} .ease.e4{background:var(--easy)}
+.ease.rec{box-shadow:0 0 0 3px var(--bg),0 0 0 6px var(--ink);transform:translateY(-1px)}
+.ease .rectag{font-size:.68rem;font-weight:700;opacity:.95}
 [data-theme="dark"] .ease{color:#111}
 .ease:hover{filter:brightness(1.08)}
 .showbtn{min-width:240px;padding:12px 20px;font-size:1.05rem}
@@ -289,7 +291,8 @@ const NOTE_TYPES = {
   reverse: { name: "基本（逆方向カード付き）", fields: ["表面", "裏面"] },
   type:    { name: "基本（答えを入力）", fields: ["表面", "裏面"] },
   cloze:   { name: "穴埋め（クローズ）", fields: ["テキスト", "補足"] },
-  io:      { name: "画像穴埋め（イメージオクルージョン）", fields: ["画像", "見出し", "補足"] }
+  io:      { name: "画像穴埋め（イメージオクルージョン）", fields: ["画像", "見出し", "補足"] },
+  kijutsu: { name: "記述（答え合わせつき）", fields: ["問い", "答えと解説（答えの語は太字。別の言い方は data-alt に | 区切り）", "出典", "メモ"] }
 };
 function typeKey(note){ return note.type === "anki" ? "m:" + note.mid : note.type; }
 function fieldNamesFor(key){ if (String(key).startsWith("m:")) return S.models[key.slice(2)]?.fields || ["表面", "裏面"]; return (NOTE_TYPES[key] || NOTE_TYPES.basic).fields; }
@@ -397,12 +400,61 @@ function renderCloze(text, ord, reveal){
   });
 }
 const TYPE_SLOT = '<span class="typein-slot"></span>', ANS_SLOT = '<span class="typeans-slot"></span>';
+/* ---------- 記述（答え合わせつき） ----------
+   答え欄の .kj-ans の中の <b> が「答えの語」。<b data-alt="別名|略語"> の別の言い方も正解にする。
+   入力した答えを正規化（NFKC・大小文字・カタカナ→ひらがな・空白や記号を除く）して、語ごとに
+   含まれていれば ✓、ほぼ同じ文字列（打ち間違いなど）があれば △ にする。チェックはタップで付け直せる。 */
+function kjNorm(s){
+  return String(s || "").normalize("NFKC").toLowerCase()
+    .replace(/[\u30a1-\u30f6]/g, c => String.fromCharCode(c.charCodeAt(0) - 0x60))
+    .replace(/[\s、。，．,.・･:：;；!！?？"'“”‘’「」『』【】()（）\[\]［］〈〉《》{}／/\\~〜～\-‐−–—]/g, "");
+}
+function kjLocal(a, b){
+  if (!a.length || !b.length) return 0;
+  let prev = new Int16Array(b.length + 1), best = 0;
+  for (let i = 1; i <= a.length; i++){
+    const cur = new Int16Array(b.length + 1);
+    for (let j = 1; j <= b.length; j++){
+      const v = Math.max(0, prev[j-1] + (a[i-1] === b[j-1] ? 2 : -1), prev[j] - 1, cur[j-1] - 1);
+      cur[j] = v; if (v > best) best = v;
+    }
+    prev = cur;
+  }
+  return best / (2 * a.length);
+}
+function kjJudge(alts, typed){
+  const ans = kjNorm(typed); let st = 0;
+  if (!ans) return 0;
+  for (const alt of alts){
+    const n = kjNorm(alt); if (!n) continue;
+    if (ans.includes(n)) return 2;
+    if (n.length >= 3 && kjLocal(n, ans) >= 0.75) st = 1;
+  }
+  return st;
+}
+function kjAlts(b){ const label = b.textContent.trim(); const extra = (b.getAttribute("data-alt") || "").split("|").map(x => x.trim()).filter(Boolean);
+  const out = [label, ...extra]; const m = label.match(/^(.*?)[（(](.+?)[）)](.*)$/); if (m){ const o = (m[1] + m[3]).trim(); if (o) out.push(o); out.push(m[2].trim()); } return out; }
+function kjMarkTyped(typed, terms){
+  let html = esc(typed);
+  for (const t of [...new Set(terms)].filter(x => x.length >= 2).sort((a, b) => b.length - a.length)){
+    const e = esc(t).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    html = html.replace(new RegExp("(?![^<]*>)" + e, "gi"), m => `<mark>${m}</mark>`);
+  }
+  return html.replace(/\n/g, "<br>");
+}
+function kjRecommend(checks){ if (!checks.length) return 0; const r = checks.filter(Boolean).length / checks.length; return r >= 1 ? 3 : r >= 0.5 ? 2 : 1; }
 function renderQA(card){
   const note = S.notes[card.nid]; if (!note) return { q: "(ノートなし)", a: "" };
   if (note.type === "anki") return renderAnki(card, note);
   const F = note.f.map(sanitize);
   const hasExtra = x => plain(x) || /<img/i.test(x || "");
   if (note.type === "io") return renderIO(card, note, F);
+  if (note.type === "kijutsu"){
+    const src = hasExtra(F[2]) ? `<div class="kj-src">${F[2]}</div>` : "";
+    const memo = hasExtra(F[3]) ? `<div class="extra">${F[3]}</div>` : "";
+    return { q: `<div class="kj-q">${F[0]}</div><span class="kj-slot"></span>`,
+      a: `<div class="kj-q">${F[0]}</div><hr id="answer"><span class="kj-res-slot"></span><div class="kj-body">${F[1]}</div>` + src + memo, kijutsu: true };
+  }
   if (note.type === "cloze"){
     const q = renderCloze(F[0], card.ord, false), a0 = renderCloze(F[0], card.ord, true);
     return { q, a: a0 + (hasExtra(F[1]) ? `<div class="extra">${F[1]}</div>` : "") };
@@ -475,6 +527,21 @@ function renderTmpl(tpl, ctx, isAnswer, front){
   return { html: s.replace(/\[sound:[^\]]*\]/g, "") };
 }
 const BASE_CARD_CSS = `:host{display:block}
+.kj-q{text-align:left}
+.kj-in{display:block;margin:16px auto 0;width:100%;min-height:7em;font:inherit;font-size:1rem;line-height:1.6;text-align:left;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--surface);color:var(--ink);box-sizing:border-box;resize:vertical}
+.kj-tip{font-size:.78rem;color:var(--muted);margin-top:6px;text-align:left}
+.kj-box{text-align:left;margin:0 0 10px}
+.kj-h{font-size:.78rem;font-weight:700;color:var(--muted);margin:4px 0 4px;letter-spacing:.04em}
+.kj-typed{padding:8px 12px;border-radius:8px;background:var(--surface2);line-height:1.6}
+.kj-typed mark{background:rgba(47,158,87,.25);color:inherit;border-radius:3px;padding:0 1px}
+.kj-score{margin:8px 0 2px;font-size:.88rem;color:var(--ink2)}
+.kj-body{text-align:left}
+.kj-ans b{color:#e5484d}
+.kj-ans b.kj-pt{cursor:pointer;border-radius:4px;padding:0 2px;box-shadow:inset 0 -2px 0 rgba(229,72,77,.35)}
+.kj-ans b.kj-pt.ok{background:rgba(47,158,87,.16);box-shadow:inset 0 -2px 0 rgba(47,158,87,.7)}
+.kj-ans b.kj-pt.ok::before{content:"✓";color:#2f9e57;font-size:.8em;margin-right:2px}
+.kj-ans b.kj-pt.near:not(.ok)::before{content:"△";color:#c98a12;font-size:.8em;margin-right:2px}
+.kj-src{font-size:.78rem;color:var(--muted);text-align:left;margin-top:8px}
 .card{font-family:var(--f-body);font-size:1.3rem;line-height:1.75;text-align:center;color:var(--ink);overflow-wrap:anywhere}
 img{max-width:100%;height:auto;border-radius:4px}
 hr#answer{border:0;border-top:1px solid var(--line);margin:22px 0}
@@ -660,7 +727,7 @@ function chainOK(card, top, kind){
   for (const id of ancestors(card.did)){ if (remaining(id, kind) <= 0) return false; if (id === top) break; }
   return true;
 }
-const session = { did: null, revSinceNew: 0, undo: [], current: null, shownAt: 0, answerShown: false, typed: "" };
+const session = { did: null, revSinceNew: 0, undo: [], current: null, shownAt: 0, answerShown: false, typed: "", kj: null };
 function getNext(top){
   const now = Date.now(), t = today(), sub = subtreeIds(top);
   const learn = [], rev = [], nw = [];
@@ -1420,7 +1487,7 @@ function nextCard(){
   const box = $(".study"); if (!box) return;
   const did = session.did;
   const card = getNext(did);
-  session.current = card; session.answerShown = false; session.typed = "";
+  session.current = card; session.answerShown = false; session.typed = ""; session.kj = null;
   box.innerHTML = "";
   clearInterval(studyTimer); studyTimer = null;
   if (!card){
@@ -1465,6 +1532,43 @@ function renderStudyCard(showAnswer){
       slot.replaceWith(inp); setTimeout(() => inp.focus(), 0);
     } else slot.remove();
   }
+  const kslot = sh.querySelector(".kj-slot");
+  if (kslot){
+    const ta = h("textarea", { class: "kj-in", placeholder: "答えを書く（書かずに頭の中で答えて「答え合わせ」でもOK）" });
+    ta.value = session.typed;
+    ta.addEventListener("input", () => session.typed = ta.value);
+    ta.addEventListener("keydown", e => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey) && !e.isComposing){ e.preventDefault(); e.stopPropagation(); showAns(); } });
+    kslot.replaceWith(ta, h("div", { class: "kj-tip" }, "Ctrl+Enter（Macは⌘+Enter）で答え合わせ"));
+    setTimeout(() => { if (window.matchMedia("(hover:hover)").matches) ta.focus(); }, 0);
+  }
+  const rslot = sh.querySelector(".kj-res-slot");
+  if (rslot){
+    const pts = [...sh.querySelectorAll(".kj-ans b")];
+    const alts = pts.map(kjAlts);
+    if (!session.kj || session.kj.cid !== card.id){
+      const auto = alts.map(a => kjJudge(a, session.typed));
+      session.kj = { cid: card.id, auto, checks: auto.map(x => x === 2) };
+    }
+    const st = session.kj, wrap = h("div", { class: "kj-box" });
+    if (session.typed.trim()){
+      wrap.append(h("div", { class: "kj-h" }, "あなたの答え"));
+      const t = h("div", { class: "kj-typed" }); t.innerHTML = kjMarkTyped(session.typed.trim(), alts.flat()); wrap.append(t);
+    }
+    if (pts.length){
+      const score = h("div", { class: "kj-score" });
+      const upd = () => {
+        score.textContent = `答え ${st.checks.filter(Boolean).length} / ${pts.length}（赤字をタップすると ✓ を付け直せる）`;
+        const rec = kjRecommend(st.checks); st.rec = rec;
+        document.querySelectorAll(".answerbar .ease").forEach(b => { const on = +b.dataset.e === rec; b.classList.toggle("rec", on); b.querySelector(".rectag")?.remove(); if (on) b.prepend(h("span", { class: "rectag" }, "おすすめ")); });
+      };
+      pts.forEach((b, i) => {
+        b.classList.add("kj-pt"); b.classList.toggle("ok", st.checks[i]); b.classList.toggle("near", st.auto[i] === 1);
+        b.addEventListener("click", () => { st.checks[i] = !st.checks[i]; b.classList.toggle("ok", st.checks[i]); upd(); });
+      });
+      wrap.append(score); st.upd = upd;
+    }
+    rslot.replaceWith(wrap);
+  }
   const aslot = sh.querySelector(".typeans-slot");
   if (aslot){
     if (qa.typeAnswer !== undefined){ const d = document.createElement("div"); d.className = "diff"; d.innerHTML = typeDiff(session.typed, qa.typeAnswer); aslot.replaceWith(d); }
@@ -1473,12 +1577,13 @@ function renderStudyCard(showAnswer){
   box.innerHTML = ""; const gbar = window.Game ? Game.studyBar() : null; if (gbar) box.append(gbar); box.append(counts, cb);
   const bar = h("div", { class: "answerbar" });
   if (!showAnswer){
-    bar.append(h("button", { class: "btn primary showbtn", onclick: showAns }, "答えを表示", h("span", { class: "kbd hide-sm" }, "Space")));
+    bar.append(h("button", { class: "btn primary showbtn", onclick: showAns }, qa.kijutsu ? "答え合わせ" : "答えを表示", h("span", { class: "kbd hide-sm" }, qa.kijutsu ? "Ctrl+Enter" : "Space")));
   } else {
     const lab = previewLabels(card), names = { 1: "もう一度", 2: "難しい", 3: "普通", 4: "簡単" };
-    for (const e of [1,2,3,4]) bar.append(h("button", { class: "ease e" + e, onclick: () => rate(e) }, names[e], h("small", {}, lab[e])));
+    for (const e of [1,2,3,4]) bar.append(h("button", { class: "ease e" + e, "data-e": String(e), onclick: () => rate(e) }, names[e], h("small", {}, lab[e])));
   }
   box.append(bar);
+  if (showAnswer && session.kj?.cid === card.id && session.kj.upd) session.kj.upd();
   const tools = h("div", { class: "studytools" },
     h("button", { class: "iconbtn small", onclick: () => editCurrent() }, "編集", h("span", { class: "kbd hide-sm" }, "E")),
     h("button", { class: "iconbtn small", onclick: e => moreMenu(e.currentTarget) }, "その他 ▾"),
@@ -1526,7 +1631,7 @@ function onStudyKey(e){
   if ((e.ctrlKey || e.metaKey) && /^[0-4]$/.test(e.key)){ e.preventDefault(); flagCurrent(+e.key); return; }
   if (e.ctrlKey || e.metaKey || e.altKey) return;
   const k = e.key;
-  if (k === " " || k === "Enter"){ e.preventDefault(); if (!session.answerShown) showAns(); else rate(3); return; }
+  if (k === " " || k === "Enter"){ e.preventDefault(); if (!session.answerShown) showAns(); else rate(session.kj?.cid === session.current?.id && session.kj.rec ? session.kj.rec : 3); return; }
   if (/^[1-4]$/.test(k) && session.answerShown){ e.preventDefault(); rate(+k); return; }
   if (k === "e" || k === "E"){ e.preventDefault(); editCurrent(); return; }
   if (k === "u" || k === "U"){ e.preventDefault(); doUndo(); return; }
@@ -1983,7 +2088,7 @@ function previewCard(cid){
   const c = S.cards[cid]; if (!c) return; const qa = renderQA(c);
   const box = h("div", { class: "cardbox", style: "min-height:160px" }); const host = h("div"); box.append(host);
   let showingA = false;
-  const show = () => { const sh = mountCard(host, qa, showingA ? qa.a : qa.q); sh.querySelectorAll(".typein-slot,.typeans-slot").forEach(x => x.remove()); };
+  const show = () => { const sh = mountCard(host, qa, showingA ? qa.a : qa.q); sh.querySelectorAll(".typein-slot,.typeans-slot,.kj-slot,.kj-res-slot").forEach(x => x.remove()); };
   show();
   modal({ title: "プレビュー", wide: true, body: box, buttons: [{ label: "表/裏 切替", onClick: () => { showingA = !showingA; show(); return false; } }, { label: "閉じる", value: null }] });
 }
