@@ -1000,6 +1000,12 @@ function absorbRemote(remote, meta){
 function rerenderKeepScroll(){ if (currentView === "study") return; const y = window.scrollY; route(true); window.scrollTo(0, y); }
 /** Read a document from the server (Firestore on GitHub Pages). The claude.ai storage has no offline cache. */
 function serverGet(ref){ return Store.db ? ref.get() : ref.get({ source: "server" }); }
+/** True if this device already holds the cloud version `meta`. The synced-gen mark alone is not enough:
+ *  if the saved copy was lost or replaced by an empty one (e.g. the data outgrew iPhone's localStorage),
+ *  the mark can still match while S has no cards. Trusting it would show an empty app and could overwrite the cloud. */
+function hasRemote(meta){
+  return meta.gen === Store.syncedGen && Store.localOk && Object.keys(S.notes || {}).length > 0 && (S.savedAt || 0) >= (meta.savedAt || 0);
+}
 async function remoteSave(){
   clearTimeout(Store.timer); clearTimeout(Store.maxTimer); Store.maxTimer = null;
   if (!Store.base || !Store.ready) return;
@@ -1012,7 +1018,7 @@ async function remoteSave(){
     // Ask the server itself (not the offline cache): when offline this fails and we retry later,
     // instead of queueing a write that would overwrite newer data when the connection comes back.
     const m = await serverGet(Store.base.doc("meta"));
-    if (m.exists && m.data().gen !== Store.syncedGen){
+    if (m.exists && (m.data().gen !== Store.syncedGen || !Object.keys(S.notes || {}).length)){
       const meta = m.data();
       absorbRemote(await remoteLoad(meta), meta);
       rerenderKeepScroll();
@@ -1116,7 +1122,7 @@ async function startCloud(base){
     if (m.exists){
       const meta = m.data();
       Store.prevChunks = meta.n;
-      if (meta.gen === Store.syncedGen && Store.localOk){
+      if (hasRemote(meta)){
         // The cloud copy is one this device already has. Save only if we changed something since.
         Store.lastRemote = meta.savedAt || 0; Store.ready = true;
         if ((S.savedAt || 0) > Store.lastRemote) await remoteSave(); else Store.setStatus("ok", "クラウドと同期済み");
