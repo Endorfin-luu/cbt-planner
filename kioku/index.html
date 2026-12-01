@@ -840,8 +840,17 @@ const Store = {
   }
 };
 try { Store.deviceId = localStorage.getItem("kioku-device") || rid(); localStorage.setItem("kioku-device", Store.deviceId); } catch(e){ Store.deviceId = rid(); }
-function loadLocal(){ try { const s = localStorage.getItem(LS_KEY); return s ? JSON.parse(s) : null; } catch(e){ return null; } }
-function saveLocal(){ try { localStorage.setItem(LS_KEY, JSON.stringify(S)); } catch(e){ /* 容量超過などは無視（クラウドに保存） */ } }
+// localOk: this browser's saved copy is complete and up to date. When it is not (the copy could not be read,
+// or saving it failed because the data outgrew localStorage, as on iPhone), the cloud copy must always be loaded
+// at start: trusting "kioku-synced-gen" alone would leave an empty app that looks synced and could overwrite the cloud.
+function loadLocal(){ try { const s = localStorage.getItem(LS_KEY); const v = s ? JSON.parse(s) : null; Store.localOk = !!v; return v; } catch(e){ Store.localOk = false; return null; } }
+function saveLocal(){
+  try { localStorage.setItem(LS_KEY, JSON.stringify(S)); Store.localOk = true; }
+  catch(e){ // 容量超過など：古いコピーと同期済みの印を消し、次の起動ではクラウドから読み込む
+    Store.localOk = false;
+    try { localStorage.removeItem(LS_KEY); localStorage.removeItem("kioku-synced-gen"); } catch(e2){}
+  }
+}
 function markDirty(){
   S.savedAt = Date.now();
   clearTimeout(Store.lsTimer); Store.lsTimer = setTimeout(saveLocal, 250);
@@ -971,7 +980,7 @@ function stableJson(x){
 const contentKey = s => stableJson({ ...s, savedAt: 0, qx: s.qx ? { ...s.qx, rec: null } : s.qx });
 // gen = id of the cloud version this device's data already contains (survives reloads)
 Store.syncedGen = (() => { try { return localStorage.getItem("kioku-synced-gen") || ""; } catch(e){ return ""; } })();
-function setSyncedGen(gen){ Store.syncedGen = gen; try { localStorage.setItem("kioku-synced-gen", gen); } catch(e){} }
+function setSyncedGen(gen){ Store.syncedGen = gen; if (!Store.localOk) return; try { localStorage.setItem("kioku-synced-gen", gen); } catch(e){} }
 /**
  * Merge a copy loaded from the cloud into S.
  * @returns {boolean} true if S has something the cloud copy does not (so it must be saved)
@@ -981,10 +990,10 @@ function absorbRemote(remote, meta){
   const merged = mergeKioku(S, remote);
   const localExtra = contentKey(merged) !== contentKey(remote);
   S = merged;
-  setSyncedGen(meta.gen);
   if (localExtra) S.savedAt = Date.now();                 // newer than the cloud copy -> others will load it
   else { S.savedAt = meta.savedAt; Store.lastRemote = meta.savedAt; }
   rollover(); saveLocal();
+  setSyncedGen(meta.gen);                                 // after saveLocal: remembered only if the local copy was saved
   return localExtra;
 }
 /** Redraw after data from another device came in, without moving the page (not during card study). */
@@ -1107,7 +1116,7 @@ async function startCloud(base){
     if (m.exists){
       const meta = m.data();
       Store.prevChunks = meta.n;
-      if (meta.gen === Store.syncedGen){
+      if (meta.gen === Store.syncedGen && Store.localOk){
         // The cloud copy is one this device already has. Save only if we changed something since.
         Store.lastRemote = meta.savedAt || 0; Store.ready = true;
         if ((S.savedAt || 0) > Store.lastRemote) await remoteSave(); else Store.setStatus("ok", "クラウドと同期済み");
