@@ -843,17 +843,43 @@ try { Store.deviceId = localStorage.getItem("kioku-device") || rid(); localStora
 // localOk: this browser's saved copy is complete and up to date. When it is not (the copy could not be read,
 // or saving it failed because the data outgrew localStorage, as on iPhone), the cloud copy must always be loaded
 // at start: trusting "kioku-synced-gen" alone would leave an empty app that looks synced and could overwrite the cloud.
+// The full data (now several MB) is kept in IndexedDB, which has no 5 MB limit like localStorage.
+// localStorage is read once at start for copies saved by older versions, then cleared.
+const StateDB = {
+  db: null, ready: false,
+  open(){ return new Promise(res => { try { const r = indexedDB.open("kioku-state", 1); r.onupgradeneeded = () => r.result.createObjectStore("s"); r.onsuccess = () => res(r.result); r.onerror = () => res(null); r.onblocked = () => res(null); } catch(e){ res(null); } }); },
+  async get(){ const db = this.db; if (!db) return null; return new Promise(res => { try { const q = db.transaction("s").objectStore("s").get("main"); q.onsuccess = () => res(q.result || null); q.onerror = () => res(null); } catch(e){ res(null); } }); },
+  put(str){ const db = this.db; if (!db) return Promise.resolve(false); return new Promise(res => { try { const tx = db.transaction("s", "readwrite"); tx.objectStore("s").put(str, "main"); tx.oncomplete = () => res(true); tx.onerror = tx.onabort = () => res(false); } catch(e){ res(false); } }); }
+};
 function loadLocal(){ try { const s = localStorage.getItem(LS_KEY); const v = s ? JSON.parse(s) : null; Store.localOk = !!v; return v; } catch(e){ Store.localOk = false; return null; } }
+/** Read the IndexedDB copy (after the sync start). Returns the parsed state or null. */
+async function loadLocalDB(){
+  StateDB.db = await StateDB.open();
+  let v = null; try { const s = await StateDB.get(); v = s ? JSON.parse(s) : null; } catch(e){ v = null; }
+  StateDB.ready = true;
+  return v;
+}
+function lostLocal(){ // 保存できなかった：同期済みの印を消し、次の起動ではクラウドから読み込む
+  Store.localOk = false;
+  try { localStorage.removeItem("kioku-synced-gen"); } catch(e){}
+}
 function saveLocal(){
-  try { localStorage.setItem(LS_KEY, JSON.stringify(S)); Store.localOk = true; }
-  catch(e){ // 容量超過など：古いコピーと同期済みの印を消し、次の起動ではクラウドから読み込む
-    Store.localOk = false;
-    try { localStorage.removeItem(LS_KEY); localStorage.removeItem("kioku-synced-gen"); } catch(e2){}
+  if (!StateDB.ready) return; // まだ端末のコピーを読み込み中：起動直後の空データで上書きしない
+  let str; try { str = JSON.stringify(S); } catch(e){ lostLocal(); return; }
+  if (!StateDB.db){ // IndexedDB が使えないブラウザ：従来どおり localStorage
+    try { localStorage.setItem(LS_KEY, str); Store.localOk = true; }
+    catch(e){ lostLocal(); try { localStorage.removeItem(LS_KEY); } catch(e2){} }
+    return;
   }
+  Store.localOk = true;
+  StateDB.put(str).then(ok => {
+    if (!ok){ lostLocal(); return; }
+    try { if (localStorage.getItem(LS_KEY) !== null) localStorage.removeItem(LS_KEY); } catch(e){}
+  });
 }
 function markDirty(){
   S.savedAt = Date.now();
-  clearTimeout(Store.lsTimer); Store.lsTimer = setTimeout(saveLocal, 250);
+  clearTimeout(Store.lsTimer); Store.lsTimer = setTimeout(saveLocal, 800);
   if (Store.base && Store.ready){
     Store.setStatus("busy", "保存待ち…");
     clearTimeout(Store.timer); Store.timer = setTimeout(remoteSave, 3000);
@@ -2646,7 +2672,11 @@ S = migrate(loadLocal() || defaultState());
 rollover(); applyTheme();
 if (window.matchMedia) matchMedia("(prefers-color-scheme: dark)").addEventListener?.("change", applyTheme);
 route(true);
-initCloud();
+loadLocalDB().then(v => {
+  // Use the IndexedDB copy if it is newer than what localStorage had (always, once the data outgrew localStorage).
+  if (v && (v.savedAt || 0) >= (S.savedAt || 0) && Object.keys(v.notes || {}).length){ S = migrate(v); Store.localOk = true; rollover(); route(true); }
+  else if (StateDB.db && Store.localOk) saveLocal(); // move an old localStorage copy into IndexedDB
+}).catch(e => { console.warn(e); StateDB.ready = true; }).finally(initCloud);
 if ("serviceWorker" in navigator && location.protocol === "https:") navigator.serviceWorker.register("service-worker.js").catch(() => {});
 </script>
 <script src="qbank.js"></script>
