@@ -1,11 +1,12 @@
 // Kioku 用。スコープは /cbt-planner/kioku/。ネットワーク優先（オフライン時はキャッシュ）。
-const CACHE = 'kioku-v10';
+const CACHE = 'kioku-v11';
 const PRECACHE = [
   '/cbt-planner/kioku/',
   '/cbt-planner/kioku/index.html',
   '/cbt-planner/kioku/qbank.js',
   '/cbt-planner/kioku/planner.js',
   '/cbt-planner/kioku/ability.js',
+  '/cbt-planner/kioku/progress.js',
   '/cbt-planner/kioku/hospital.js',
   '/cbt-planner/kioku/arcade-core.js',
   '/cbt-planner/kioku/arcade-art.js',

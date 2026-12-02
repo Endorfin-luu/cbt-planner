@@ -201,6 +201,7 @@ pre.preview{background:var(--surface2);border:1px solid var(--line);border-radiu
     <button data-go="hospital">ゲーム</button>
     <button data-go="add">追加</button>
     <button data-go="browse">閲覧</button>
+    <button data-go="progress">進捗</button>
     <button data-go="stats">統計</button>
     <button data-go="settings">設定</button>
   </nav>
@@ -1383,12 +1384,13 @@ function viewDecks(main){
   wrap.append(head);
   const tbl = h("table", { class: "decks" }, h("thead", {}, h("tr", {}, h("th", {}, "デッキ"), h("th", {}, "新規"), h("th", {}, "学習中"), h("th", {}, "復習"), h("th", { style: "width:40px" }, ""))));
   const tb = h("tbody"); tbl.append(tb);
+  const PT = window.Progress ? Progress.deckTotals() : null;
   const addRow = (d, depth) => {
     const c = deckCounts(d.id, idx), kids = childrenOf(d.id);
     const num = (v, cls) => h("td", { class: v ? cls : "zero" }, String(v));
     const tog = kids.length ? h("span", { class: "tog", onclick: () => { d.collapsed = !d.collapsed; markDirty(); route(true); } }, d.collapsed ? "▸" : "▾") : h("span", { class: "tog" }, "");
     const gear = h("button", { class: "iconbtn", title: "操作", onclick: e => deckMenu(e.currentTarget, d) }, "⚙");
-    tb.append(h("tr", {}, h("td", { style: `padding-left:${10 + depth*20}px` }, tog, h("span", { class: "dname", onclick: () => openDeck(d.id) }, leafName(d.name))), num(c.n, "n"), num(c.l, "l"), num(c.r, "r"), h("td", {}, gear)));
+    tb.append(h("tr", {}, h("td", { style: `padding-left:${10 + depth*20}px` }, tog, h("span", { class: "dname", onclick: () => openDeck(d.id) }, leafName(d.name)), PT ? Progress.deckProgressMini(d.id, PT) : null), num(c.n, "n"), num(c.l, "l"), num(c.r, "r"), h("td", {}, gear)));
     if (!d.collapsed) for (const k of kids) addRow(k, depth + 1);
   };
   for (const d of rootDecks()) addRow(d, 0);
@@ -2682,6 +2684,7 @@ if ("serviceWorker" in navigator && location.protocol === "https:") navigator.se
 <script src="qbank.js"></script>
 <script src="planner.js"></script>
 <script src="ability.js"></script>
+<script src="progress.js"></script>
 <script src="hospital.js"></script>
 <script src="arcade-core.js"></script>
 <script src="arcade-art.js"></script>
