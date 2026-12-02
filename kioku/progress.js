@@ -13,38 +13,44 @@ const css = `
 .pg-hero{display:flex;gap:18px;align-items:center;flex-wrap:wrap}
 .pg-big{font-size:2.6rem;font-weight:700;line-height:1;font-variant-numeric:tabular-nums}
 .pg-big small{font-size:1rem;color:var(--ink2);font-weight:400;margin-left:4px}
-.pg-gauge{display:flex;height:12px;border-radius:6px;overflow:hidden;background:var(--pg-0);gap:2px}
-.pg-gauge.thin{height:6px;border-radius:3px;gap:1px}
+.pg-gauge{display:flex;height:20px;border-radius:6px;overflow:hidden;background:var(--pb-0);gap:2px;box-shadow:inset 0 0 0 1px var(--pb-edge)}
+.pg-gauge.thin{height:12px;border-radius:4px;gap:1px}
 .pg-gauge>i{display:block;height:100%}
 .pg-gauge>i:last-child{border-radius:0 4px 4px 0}
-.pg-gauge.thin>i:last-child{border-radius:0 3px 3px 0}
+.pg-gauge.thin>i:last-child{border-radius:0 4px 4px 0}
 .pg-gauge>i:first-child{border-radius:6px 0 0 6px}
-.pg-gauge.thin>i:first-child{border-radius:3px 0 0 3px}
+.pg-gauge.thin>i:first-child{border-radius:4px 0 0 4px}
 .pg-gauge>i:only-child{border-radius:6px}
 .pg-tree{display:flex;flex-direction:column}
-.pg-row{display:grid;grid-template-columns:minmax(0,1fr) 64px;gap:4px 12px;align-items:center;padding:9px 0;border-bottom:1px solid var(--line)}
+.pg-row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px 12px;align-items:center;padding:12px 0;border-bottom:1px solid var(--line)}
 .pg-row:last-child{border-bottom:0}
 .pg-row .nm{display:flex;align-items:center;min-width:0;font-weight:700}
 .pg-row .nm span.t{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;cursor:pointer}
 .pg-row .nm span.t:hover{color:var(--accent)}
-.pg-row .pc{text-align:right;font-weight:700;font-variant-numeric:tabular-nums;font-size:1.05rem}
-.pg-row .sub{grid-column:1 / -1;display:flex;flex-direction:column;gap:4px}
-.pg-row .cnt{font-size:.78rem;color:var(--muted);font-variant-numeric:tabular-nums}
-.pg-row.done .pc::after{content:" ✓";color:var(--pg-3)}
+.pg-row .pc{text-align:right;font-weight:700;font-variant-numeric:tabular-nums;font-size:1.25rem;display:flex;align-items:center;gap:8px}
+.pg-row .sub{grid-column:1 / -1;display:flex;flex-direction:column;gap:5px}
+.pg-row .cnt{font-size:.85rem;color:var(--ink2);font-variant-numeric:tabular-nums}
+.pg-row .cnt b{font-size:1rem;color:var(--ink)}
+.pg-badge{display:inline-block;font-size:.72rem;font-weight:700;padding:2px 8px;border-radius:5px;border:1.5px solid var(--pb-done);color:var(--pb-done);line-height:1.4;white-space:nowrap}
 .pg-heat{display:grid;grid-auto-flow:column;grid-template-rows:repeat(7,13px);grid-auto-columns:13px;justify-content:start;gap:3px;overflow-x:auto;padding-bottom:2px}
 .pg-heat i{display:block;width:13px;height:13px;border-radius:3px;background:var(--pg-0)}
 .pg-heat i.l1{background:var(--pg-1)} .pg-heat i.l2{background:var(--pg-2)} .pg-heat i.l3{background:var(--pg-3)} .pg-heat i.l4{background:var(--pg-4)}
 .pg-heat i.fut{background:transparent}
 .pg-heat i.tdy{outline:2px solid var(--accent);outline-offset:1px}
 .pg-ms{display:flex;flex-direction:column;gap:6px}
-.dprog{margin:5px 0 0 18px;max-width:260px}
-:root{--pg-0:#ebe9e3;--pg-1:#c4e5d0;--pg-2:#7cc49a;--pg-3:#1d7f47;--pg-4:#0f5730}
-[data-theme="dark"]{--pg-0:#2c2d33;--pg-1:#24553a;--pg-2:#2f8a57;--pg-3:#5cc489;--pg-4:#9be3b7}
+.dprog{margin:6px 0 2px 18px;max-width:440px;display:flex;align-items:center;gap:8px}
+.dprog .pg-gauge{flex:1;min-width:80px}
+.dprog .dn{font-size:.78rem;font-weight:700;font-variant-numeric:tabular-nums;white-space:nowrap;color:var(--ink2)}
+.dprog .dn b{color:var(--ink)}
+.pg-legend{display:flex;flex-wrap:wrap;gap:4px 12px;font-size:.78rem;color:var(--ink2);margin:0 0 8px}
+.pg-legend .sw{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:4px;vertical-align:-1px}
+:root{--pb-m:#1f5fd6;--pb-y:#4f9bf2;--pb-l:#f2a33a;--pb-0:#e6e3db;--pb-edge:rgba(0,0,0,.08);--pb-done:#1f8a5b;--pg-0:#ebe9e3;--pg-1:#c4e5d0;--pg-2:#7cc49a;--pg-3:#1d7f47;--pg-4:#0f5730}
+[data-theme="dark"]{--pb-m:#4d8dff;--pb-y:#86baff;--pb-l:#f5b553;--pb-0:#3a3c45;--pb-edge:rgba(255,255,255,.14);--pb-done:#5cc489;--pg-0:#2c2d33;--pg-1:#24553a;--pg-2:#2f8a57;--pg-3:#5cc489;--pg-4:#9be3b7}
 `;
 const st = document.createElement("style"); st.textContent = css; document.head.append(st);
 
 // 段階ごとの色: 未学習=下地, 学習中=淡, 覚えた=中, 定着=濃（1色相の濃淡）
-const STAGES = [["定着（21日以上）", "m", "var(--pg-3)"], ["覚えた", "y", "var(--pg-2)"], ["学習中", "l", "var(--pg-1)"]];
+const STAGES = [["定着（21日以上）", "m", "var(--pb-m)"], ["覚えた", "y", "var(--pb-y)"], ["学習中", "l", "var(--pb-l)"]];
 const MILESTONES = [10, 50, 100, 250, 500, 1000, 1500, 2000, 3000, 4000, 5000, 7500, 10000, 15000, 20000];
 
 function stageOf(c){
@@ -175,14 +181,14 @@ function viewProgress(main){
     const p = pct(x);
     tree.append(h("div", { class: "pg-row" + (x.t && known(x) === x.t ? " done" : ""), style: `padding-left:${depth * 16}px` },
       h("div", { class: "nm" }, tog, h("span", { class: "t", title: d.name, onclick: () => openDeck(d.id) }, leafName(d.name))),
-      h("div", { class: "pc" }, fmtPct(p)),
+      h("div", { class: "pc" }, known(x) === x.t ? h("span", { class: "pg-badge" }, "完了") : null, fmtPct(p)),
       h("div", { class: "sub", style: "padding-left:18px" }, gauge(x, depth > 0),
-        h("div", { class: "cnt" }, `覚えた ${known(x).toLocaleString()} / ${x.t.toLocaleString()} 枚` + (x.m ? `・定着 ${x.m.toLocaleString()}` : "") + (x.l ? `・学習中 ${x.l.toLocaleString()}` : "")))));
+        h("div", { class: "cnt" }, "覚えた ", h("b", {}, known(x).toLocaleString()), ` / ${x.t.toLocaleString()} 枚` + `・残り ${(x.t - known(x)).toLocaleString()} 枚` + (x.m ? `・定着 ${x.m.toLocaleString()}` : "") + (x.l ? `・学習中 ${x.l.toLocaleString()}` : "")))));
     if (isOpen) for (const k of kids) addRow(k, depth + 1);
   };
   for (const d of rootDecks()) addRow(d, 0);
   main.append(h("h3", { style: "margin-top:22px" }, "デッキごとの進捗"),
-    h("div", { class: "panel" }, tree.children.length ? tree : h("p", { class: "muted", style: "margin:0" }, "カードがまだありません")),
+    h("div", { class: "panel" }, legend(), tree.children.length ? tree : h("p", { class: "muted", style: "margin:0" }, "カードがまだありません")),
     h("p", { class: "muted small" }, "％は「覚えた」（学習ステップを終えて復習に入った）カードの割合です。▸ でサブデッキを開けます。停止中のカードは数えません。"));
 
   // 毎日覚えた枚数
@@ -194,10 +200,18 @@ function viewProgress(main){
   main.append(h("h3", { style: "margin-top:22px" }, "学習カレンダー"), h("div", { class: "panel" }, heatmap()));
 }
 
-// デッキ一覧に添える細いゲージ
+function legend(){
+  return h("div", { class: "pg-legend" },
+    ...STAGES.map(([k, , col]) => h("span", {}, h("span", { class: "sw", style: `background:${col}` }), k)),
+    h("span", {}, h("span", { class: "sw", style: "background:var(--pb-0);outline:1px solid var(--line)" }), "未学習"));
+}
+
+// デッキ一覧に添えるゲージ（覚えた枚数 / 全体 と ％ つき）
 function deckProgressMini(did, T){
   const x = T && T[did]; if (!x || !x.t) return null;
-  return h("div", { class: "dprog", title: `覚えた ${known(x)} / ${x.t} 枚（${fmtPct(pct(x))}）` }, gauge(x, true));
+  const k = known(x), done = k === x.t;
+  return h("div", { class: "dprog", title: `定着 ${x.m}・覚えた ${x.y}・学習中 ${x.l}・未学習 ${x.n}` }, gauge(x, true),
+    done ? h("span", { class: "pg-badge" }, "完了") : h("span", { class: "dn" }, h("b", {}, k.toLocaleString()), ` / ${x.t.toLocaleString()}（${fmtPct(pct(x))}）`));
 }
 
 window.Progress = { deckTotals, deckProgressMini, gauge, known, pct };
