@@ -174,7 +174,7 @@ if (window.Game){
     const panel = oh();
     try {
       const g = Game.ensure(); if (!panel || !g.started) return panel;
-      const scene = panel.querySelector(".gscene, canvas"); const sceneBox = scene && (scene.closest(".gstage") || scene.parentElement);
+      const scene = panel.querySelector(".gscene, canvas"); const sceneBox = scene;
       const foods = [["cookie", "🍪", "クッキー"], ["cake", "🎂", "ケーキ"]].filter(([k]) => g.inv[k]);
       if (!sceneBox || !foods.length || (Game.isAway && Game.isAway())) return panel;
       const tray = h("div", { class: "fd-tray" }, h("span", { class: "muted small" }, "おやつをペットへドラッグ："));
@@ -204,7 +204,7 @@ if (window.Game){
         });
         tray.append(chip);
       }
-      sceneBox.after(tray);
+      const col = h("div", { class: "fd-col" }); scene.replaceWith(col); col.append(scene, tray); // ペットの下に並べる
     } catch(e){ console.warn(e); }
     return panel;
   };
@@ -253,6 +253,7 @@ const css = `
 .sort-ph{border:2px dashed var(--line);border-radius:16px;background:color-mix(in srgb,var(--surface2) 60%,transparent)}
 .sort-line{display:none;position:absolute;height:3px;border-radius:2px;background:var(--accent);z-index:59;pointer-events:none;box-shadow:0 0 0 3px color-mix(in srgb,var(--accent) 25%,transparent)}
 /* おやつ */
+.fd-col{display:flex;flex-direction:column;min-width:0}
 .fd-tray{display:flex;align-items:center;gap:8px;margin-top:8px;flex-wrap:wrap}
 .fd-chip{display:inline-flex;align-items:center;gap:4px;padding:4px 10px;border-radius:999px;border:2px solid var(--line);background:var(--surface2);font-size:1.1rem;cursor:grab;touch-action:none;user-select:none;transition:transform .12s}
 .fd-chip b{font-size:.75rem;font-family:"DotGothic16",sans-serif}
