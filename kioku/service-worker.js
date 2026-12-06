@@ -19,6 +19,7 @@ const PRECACHE = [
   '/cbt-planner/kioku/pixel.js',
   '/cbt-planner/kioku/pet-extra.js',
   '/cbt-planner/kioku/stats-extra.js',
+  '/cbt-planner/kioku/flow.js',
   '/cbt-planner/kioku/manifest.json',
 ];
 self.addEventListener('install', e => {

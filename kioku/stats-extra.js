@@ -104,7 +104,7 @@ function extra(main){
   if (rows.length){
     const maxAg = Math.max(...rows.map(([, o]) => o.n30 ? o.again30 / o.n30 : 0), .01);
     const tbl = h("table", { class: "decks", style: "font-size:.88rem" },
-      h("tr", {}, ...["科", "はじめた", "30日の回答", "もう一度率", "1回の時間", "推定保持率"].map(x => h("th", { style: "text-align:left;font-weight:600" }, x))));
+      h("tr", {}, ...["科", "はじめた", "30日の回答", "もう一度率", "1回の時間", "推定保持率", ""].map(x => h("th", { style: "text-align:left;font-weight:600" }, x))));
     for (const [k, o] of rows){
       const ag = o.n30 ? o.again30 / o.n30 : null, R = o.R.length ? o.R.reduce((a, b) => a + b, 0) / o.R.length : null;
       tbl.append(h("tr", {},
@@ -115,7 +115,8 @@ function extra(main){
           h("div", { style: "width:70px;height:7px;border-radius:4px;background:var(--line);overflow:hidden" }, h("div", { style: `height:100%;width:${ag / maxAg * 100}%;background:var(--again)` })),
           Math.round(ag * 100) + "%")),
         h("td", {}, o.n30 ? sec1(o.time30 / o.n30) : "-"),
-        h("td", {}, R == null ? "-" : Math.round(R * 100) + "%")));
+        h("td", {}, R == null ? "-" : Math.round(R * 100) + "%"),
+        h("td", {}, window.Flow && o.n30 && o.again30 ? h("button", { class: "btn sm", onclick: () => Flow.startWeak([k]) }, "解き直す") : null)));
     }
     main.append(...sec("科ごとの成績", "もう一度率が高い順。「推定保持率」は復習に入ったカードを今テストしたら思い出せる割合（FSRS）。"), h("div", { class: "panel", style: "overflow:auto" }, tbl));
   }
@@ -144,7 +145,9 @@ function extra(main){
         h("span", { class: "muted", style: "width:84px" }, dk),
         h("span", { style: "flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" }, txt)));
     }
-    main.append(...sec("苦手カード TOP10", "「もう一度」を押した回数が多いカード。タップで閲覧に飛びます。"), h("div", { class: "panel" }, list));
+    const ids = worst.map(([cid]) => cid).filter(id => S.cards[id] && S.cards[id].queue !== -1);
+    main.append(...sec("苦手カード TOP10", "「もう一度」を押した回数が多いカード。タップで閲覧に飛びます。"), h("div", { class: "panel" }, list,
+      window.Flow ? h("div", { class: "row", style: "margin-top:10px" }, h("div", { class: "spacer" }), h("button", { class: "btn primary sm", onclick: () => Flow.startOnly(ids, "苦手TOP10") }, `🔁 この${ids.length}枚を解き直す`)) : null));
   }
 }
 })();

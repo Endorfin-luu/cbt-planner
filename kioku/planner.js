@@ -217,7 +217,7 @@ function plPhase(T){
   ];
   return { phases, cur: phases.find(p => m <= p.from && m > p.to) || phases[phases.length - 1], months: m };
 }
-function plRot(T){ const s = pl().settings; return s.rot && !(s.rotUntil && s.rotUntil < T) ? s.rot : ""; }
+function plRot(T){ const s = pl().settings; return s.rot && !(s.rotUntil && s.rotUntil < T) ? s.rot : (window.Flow ? Flow.rotQb(T) : ""); }
 
 /* ---------- 問題演習へ移動 ---------- */
 function plOpenChapter(b, c){
@@ -377,7 +377,7 @@ function viewToday(main){
     const cn = DT.c.n, cNeed = X.stock.left === 0 ? 0 : s.cardNewDaily;
     const cSub = X.stock.left === 0 ? `新規カードはすべて学習済み。復習 ${DT.c.r}回 · 残り ${cLeftRev}枚` : cn >= cNeed ? `ノルマ達成！今日は ${DT.c.r}回答えました · 復習の残り ${cLeftRev}枚` : cNewAllowed === 0 ? `あと ${cNeed - cn}枚ですが、デッキの「新規カード/日」の上限に届いていて今日はもう新規が出ません。デッキの⚙ → オプションで上限をノルマ（${cNeed}枚）以上にしてください。` : `あと ${cNeed - cn}枚 · 復習の残り ${cLeftRev}枚（復習も今日中に0にするのがおすすめ）`;
     cRow = quotaRow("📇", `カード新規（${cdk ? cdk.name : "すべてのデッキ"}）`, cn, "枚", cNeed || s.cardNewDaily, cSub, cn >= cNeed && !cLeftRev ? "見る" : "学習 →",
-      () => { const fd = FS && !FS.over && FS.left && FS.next; if (fd){ routeParams.did = fd.id; go("study"); } else if (cRoot){ routeParams.did = cRoot; go("study"); } else go("decks"); }, "var(--rev)");
+      () => { const fd = (window.Flow && Flow.nextDeck()) || (FS && !FS.over && FS.left && FS.next); if (fd){ routeParams.did = fd.id; go("study"); } else if (cRoot){ routeParams.did = cRoot; go("study"); } else go("decks"); }, "var(--rev)");
     if (X.stock.left === 0 && DT.c.r > 0) cRow.classList.add("ok");
   }
   const allOK = DT.ok, hr = new Date().getHours();
@@ -685,6 +685,7 @@ function viewPlan(main){
     row("QBの最低ライン（問/日）", "QBをこれだけ解けば、QBのノルマ達成（0でQBはノルマから外す）", mn),
     row("カードの新規ノルマ（枚/日）", "新しく覚え始めるカードの枚数。QBとカードの両方を達成すると連続記録がつながります（0でカードはノルマから外す）", cq),
     row("カードの対象デッキ", "新規ノルマと進み具合を数えるデッキ（サブデッキも含む）", cdSel),
+    window.Flow ? row("実習の予定", "期間中は「今日」に実習の欄が出て、「学習 →」がその科の記述から始まる。科は記述デッキのいちばん下の名前", Flow.rotEditor()) : null,
     row("期限つきの重点目標", "対象デッキの中の科名（、区切り）と期限。「今日」に必要ペースが出て、「学習 →」がその科から始まります", h("div", { class: "row", style: "gap:6px;flex-wrap:wrap;justify-content:flex-end" }, fsub, fdt)),
     row("週の休み券", "この日数までは休んでも連続記録が切れません", rs),
     row("いま回っている科（実習）", "選ぶと、その科のQB分野別の章を「今日なにやる？」で優先して出します", rot),

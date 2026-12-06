@@ -751,6 +751,7 @@ function chainOK(card, top, kind){
 }
 const session = { did: null, revSinceNew: 0, undo: [], current: null, shownAt: 0, answerShown: false, typed: "", kj: null };
 function getNext(top){
+  if (session.only) return onlyNext();
   const now = Date.now(), t = today(), sub = subtreeIds(top);
   const learn = [], rev = [], nw = [];
   for (const c of Object.values(S.cards)){
@@ -777,6 +778,18 @@ function getNext(top){
   if (learn[0] && learn[0].due <= ahead) return learn[0];
   return null;
 }
+/* 「苦手だけ解き直す」：決めたカードだけを、期日や1日の上限に関係なく順に出す（答えは普段どおり記録・スケジュールされる）。
+   もう一度を押して学習中に戻ったカードは、時間が来たらもう一度出る */
+function onlyNext(){
+  const now = Date.now(), ids = [...session.only];
+  const learn = ids.map(id => S.cards[id]).filter(c => c && c.queue === 1 && session.onlyDone.has(c.id)).sort((a, b) => a.due - b.due);
+  if (learn[0] && learn[0].due <= now) return learn[0];
+  const next = ids.map(id => S.cards[id]).find(c => c && c.queue !== -1 && !session.onlyDone.has(c.id));
+  if (next) return next;
+  if (learn[0] && learn[0].due <= now + S.conf.learnAhead * MIN) return learn[0];
+  return null;
+}
+function onlyLeft(){ return session.only ? [...session.only].filter(id => S.cards[id] && !session.onlyDone.has(id)).length : 0; }
 function nextLearnDue(top){
   const sub = subtreeIds(top), endToday = dayStartTs(today()+1);
   let best = null;
@@ -1387,6 +1400,7 @@ function route(force){
   const home = VIEWS.today ? "today" : "decks";
   let v = location.hash.slice(1) || home;
   if (!VIEWS[v]) v = home;
+  if (v !== "study"){ delete routeParams.only; delete routeParams.onlyLabel; }
   if ((v === "study" || v === "overview") && !(routeParams.did && S.decks[routeParams.did])) v = "decks";
   if (v !== currentView || force){
     if (currentView === "study" && v !== "study") stopStudy();
@@ -1586,6 +1600,7 @@ function stopStudy(){ clearInterval(studyTimer); studyTimer = null; if (studyKey
 function viewStudy(main){
   stopStudy();
   const did = routeParams.did; session.did = did; S.conf.lastDeck = did;
+  if (routeParams.only !== session.onlyRef){ session.onlyRef = routeParams.only; session.only = routeParams.only ? new Set(routeParams.only) : null; session.onlyDone = new Set(); session.onlyLabel = routeParams.onlyLabel || "苦手の解き直し"; }
   if (session.deckForUndo !== did){ session.undo = []; session.revSinceNew = 0; session.deckForUndo = did; }
   if (window.Game) Game.startSession();
   const box = h("div", { class: "study" }); main.append(box);
@@ -1600,10 +1615,10 @@ function nextCard(){
   box.innerHTML = "";
   clearInterval(studyTimer); studyTimer = null;
   if (!card){
-    const nd = nextLearnDue(did);
+    const nd = session.only ? null : nextLearnDue(did);
     box.append(h("div", { class: "panel empty" },
       h("h1", {}, "お疲れさまでした！"),
-      h("p", {}, "このデッキの今日の学習はここまでです。"),
+      h("p", {}, session.only ? `${session.onlyLabel}（${session.only.size}枚）が終わりました。` : "このデッキの今日の学習はここまでです。"),
       nd ? h("p", { class: "muted" }, `学習中のカードがあと ${fmtIvl(Math.max(0, nd - Date.now()))} 後に表示されます。この画面のまま待つと自動で再開します。`) : null,
       h("div", { class: "row", style: "justify-content:center;margin-top:10px" },
         h("button", { class: "btn", onclick: () => go("decks") }, "デッキ一覧へ"),
@@ -1621,7 +1636,7 @@ function renderStudyCard(showAnswer){
   const note = S.notes[card.nid];
   const c = deckCounts(session.did, buildIndex());
   const cur = card.queue === 0 ? "n" : card.queue === 1 ? "l" : "r";
-  const counts = h("div", { class: "counts" },
+  const counts = session.only ? h("div", { class: "counts" }, h("span", { class: "r cur" }, `🔁 ${session.onlyLabel} あと ${onlyLeft()} / ${session.only.size}`)) : h("div", { class: "counts" },
     h("span", { class: "n" + (cur === "n" ? " cur" : "") }, String(c.n)), " + ",
     h("span", { class: "l" + (cur === "l" ? " cur" : "") }, String(c.l)), " + ",
     h("span", { class: "r" + (cur === "r" ? " cur" : "") }, String(c.r)));
@@ -1731,10 +1746,11 @@ function showAns(){ if (!session.current || session.answerShown) return; session
 function rate(ease){
   const c = session.current; if (!c || !session.answerShown) return;
   const gev = answerCard(c, ease, Date.now() - session.shownAt);
+  if (session.only) session.onlyDone.add(c.id);
   nextCard();
   if (window.Game) try { Game.react(gev); } catch(e){ console.warn(e); }
 }
-function doUndo(){ const c = undoLast(); if (!c) return; if (currentView !== "study") return; session.current = S.cards[c.id]; session.answerShown = false; session.shownAt = Date.now(); renderStudyCard(false); toast("元に戻しました"); }
+function doUndo(){ const c = undoLast(); if (!c) return; if (session.onlyDone) session.onlyDone.delete(c.id); if (currentView !== "study") return; session.current = S.cards[c.id]; session.answerShown = false; session.shownAt = Date.now(); renderStudyCard(false); toast("元に戻しました"); }
 function moreMenu(anchor){
   const c = session.current; if (!c) return; const note = S.notes[c.nid];
   popMenu(anchor, [
@@ -2742,5 +2758,6 @@ if ("serviceWorker" in navigator && location.protocol === "https:") navigator.se
 <script src="yomi.js?v=20261206b"></script>
 <script src="pet-extra.js?v=20261206b"></script>
 <script src="stats-extra.js?v=20261206b"></script>
+<script src="flow.js?v=20261206b"></script>
 </body>
 </html>
