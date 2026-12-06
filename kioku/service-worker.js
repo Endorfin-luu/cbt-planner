@@ -1,5 +1,5 @@
 // Kioku 用。スコープは /cbt-planner/kioku/。ネットワーク優先（オフライン時はキャッシュ）。
-const CACHE = 'kioku-v13';
+const CACHE = 'kioku-v14';
 const PRECACHE = [
   '/cbt-planner/kioku/',
   '/cbt-planner/kioku/index.html',
@@ -18,10 +18,12 @@ const PRECACHE = [
   '/cbt-planner/kioku/game.js',
   '/cbt-planner/kioku/pixel.js',
   '/cbt-planner/kioku/pet-extra.js',
+  '/cbt-planner/kioku/stats-extra.js',
+  '/cbt-planner/kioku/flow.js',
   '/cbt-planner/kioku/manifest.json',
 ];
 self.addEventListener('install', e => {
-  e.waitUntil(caches.open(CACHE).then(c => c.addAll(PRECACHE)).then(() => self.skipWaiting()));
+  e.waitUntil(caches.open(CACHE).then(c => c.addAll(PRECACHE.map(u => new Request(u, { cache: 'reload' })))).then(() => self.skipWaiting()));
 });
 self.addEventListener('activate', e => {
   e.waitUntil(caches.keys().then(keys => Promise.all(keys.filter(k => k.startsWith('kioku-') && k !== CACHE).map(k => caches.delete(k)))).then(() => self.clients.claim()));
@@ -29,10 +31,14 @@ self.addEventListener('activate', e => {
 self.addEventListener('fetch', e => {
   const url = e.request.url;
   if (e.request.method !== 'GET' || url.includes('googleapis.com') || url.includes('firestore')) return;
+  // 自分のファイルはブラウザの HTTP キャッシュ（GitHub Pages は10分）を使わずに毎回確かめる。
+  // そうしないと更新直後に新しい index.html と古い planner.js / game.js が混ざって動かなくなる
+  const same = url.startsWith(self.location.origin);
+  const req = !same ? e.request : e.request.mode === 'navigate' ? new Request(url, { cache: 'no-cache', credentials: 'same-origin' }) : new Request(e.request, { cache: 'no-cache' });
   e.respondWith(
-    fetch(e.request).then(res => {
+    fetch(req).then(res => {
       if (res.ok && url.startsWith(self.location.origin)) { const clone = res.clone(); caches.open(CACHE).then(c => c.put(e.request, clone)); }
       return res;
-    }).catch(() => caches.match(e.request))
+    }).catch(() => caches.match(e.request).then(r => r || caches.match(e.request, { ignoreSearch: true })))
   );
 });
