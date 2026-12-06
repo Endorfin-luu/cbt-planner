@@ -33,7 +33,7 @@ function pl(){
   if (!S.pl || typeof S.pl !== "object") S.pl = {};
   const p = S.pl;
   // cardNewDaily: カードの新規ノルマ（枚/日、0 ならカードは連続記録に入れない）／cardDeck: その対象デッキ名（"" ならすべて）
-  p.settings = Object.assign({ examDate: "2029-02-03", minDaily: 5, restPerWeek: 1, rot: "", rotUntil: "", cardNewDaily: 20, cardDeck: "" }, p.settings || {});
+  p.settings = Object.assign({ examDate: "2029-02-03", minDaily: 5, restPerWeek: 1, rot: "", rotUntil: "", cardNewDaily: 20, cardDeck: "", focus: null }, p.settings || {});
   p.plan ||= {};
   p.plan.qb ||= [{ due: "2028-03-31", wrongOnly: false }, { due: "2028-09-30", wrongOnly: false }, { due: "2028-12-31", wrongOnly: true }];
   p.plan.kai ||= [{ due: "2029-01-15", wrongOnly: false }];
@@ -121,12 +121,40 @@ function plCardStock(){
   }
   return { tot, seen, mature, left };
 }
+/* ---------- 期限つきの重点目標（例：1/15までに整形・循環器・呼吸器） ----------
+   settings.focus = { subjects: ["整形外科", …], until: "YYYY-MM-DD" }。対象デッキ（cardDeck）の中で、
+   いちばん下の名前が subjects に当たるデッキ（一問一答も疾患まとめも）をまとめて数える */
+function plFocus(){ const f = pl().settings.focus; return f && f.until && (f.subjects || []).length ? f : null; }
+function plFocusGroups(){
+  const f = plFocus(); if (!f) return [];
+  const root = plCardDeck(), pool = root ? [...subtreeIds(root.id)].map(id => S.decks[id]).filter(Boolean) : Object.values(S.decks);
+  return f.subjects.map(sub => ({ sub, decks: pool.filter(d => leafName(d.name) === sub).sort((a, b) => a.name.localeCompare(b.name, "ja")) })).filter(g => g.decks.length);
+}
+function plFocusStat(X){
+  const f = plFocus(); if (!f) return null;
+  const T = X.T, groups = plFocusGroups(); if (!groups.length) return { f, groups, tot: 0 };
+  const owner = {}; // deck id -> group index（サブデッキも含める）
+  groups.forEach((g, i) => { for (const d of g.decks) for (const id of subtreeIds(d.id)) owner[id] = i; });
+  for (const g of groups){ g.tot = 0; g.left = 0; }
+  for (const c of Object.values(S.cards)){ const i = owner[c.did]; if (i == null || c.queue === -1) continue; groups[i].tot++; if (c.type === 0) groups[i].left++; }
+  // 最近7日に重点デッキで初めて学習した枚数
+  const seen = new Set(), from = plAdd(T, -6); let n7 = 0, nT = 0;
+  for (const r of S.revlog){ if (seen.has(r.cid)) continue; seen.add(r.cid); const c = S.cards[r.cid]; if (!c || owner[c.did] == null || r.type !== 0) continue; const d = qxYmd(dayOf(r.id)); if (d >= from && d <= T){ n7++; if (d === T) nT++; } }
+  const tot = groups.reduce((a, g) => a + g.tot, 0), left = groups.reduce((a, g) => a + g.left, 0);
+  const days = Math.max(0, plDiff(T, f.until) + 1);                       // 今日も入れる
+  const rest = Math.floor(days / 7) * (pl().settings.restPerWeek || 0);  // 休み券の分は勉強しない日として引く
+  const studyDays = Math.max(1, days - rest);
+  const need = left ? Math.ceil((left + nT) / studyDays) : 0;             // 今日の分も含めた1日あたり
+  const pace = n7 / 7;
+  const next = groups.flatMap(g => g.decks).find(d => { const c = deckCounts(d.id, buildIndex()); return c.n > 0; }) || null;
+  return { f, groups, tot, left, days, studyDays, need, pace, n7, nT, next, over: days === 0 };
+}
 // 1日の達成判定。QB は最低ライン、カードは新規ノルマ（新規が残っていなければ「その日に復習した」でよい）
 function plDay(X, d){
   const s = pl().settings, q = X.totals[d] || 0, c = X.cards[d] || { n: 0, r: 0, ms: 0 };
-  const qOK = q >= s.minDaily, cardOn = s.cardNewDaily > 0;
+  const qOn = s.minDaily > 0, qOK = q >= s.minDaily, cardOn = s.cardNewDaily > 0;
   const cOK = !cardOn || c.n >= s.cardNewDaily || (X.stock.left === 0 && c.r > 0);
-  return { q, c, qOK, cOK, cardOn, ok: qOK && cOK, any: q > 0 || c.r > 0 };
+  return { q, c, qOn, qOK, cOK, cardOn, ok: qOK && cOK, any: q > 0 || c.r > 0 };
 }
 function plStreak(X){
   const { T, totals, cards } = X, { restPerWeek: rest } = pl().settings;
@@ -273,6 +301,27 @@ const plPaceSum = (idx, T) => PL_BANKS().reduce((a, b) => a + plPace(idx, b, T).
 /* ============================================================
    今日
    ============================================================ */
+function plFocusPanel(FS, T){
+  const done = FS.tot - FS.left, p = FS.tot ? done / FS.tot * 100 : 0;
+  const ok = !FS.left, onPace = FS.pace >= FS.need;
+  const verdict = ok ? "🎉 全部はじめました！あとは復習で定着させるだけ" :
+    FS.over ? `期限を過ぎました（残り ${FS.left}枚）。計画の設定で期限をのばせます` :
+    onPace ? `✅ 間に合うペース（いま ${FS.pace.toFixed(1)}枚/日 ≥ 必要 ${FS.need}枚/日）` :
+    `⚠ このままだと間に合いません。必要 ${FS.need}枚/日、いまは ${FS.pace.toFixed(1)}枚/日（最近7日）。期限の日には約 ${Math.max(0, Math.round(FS.left - FS.pace * FS.studyDays))}枚残ります`;
+  const rows = FS.groups.map(g => { const d = g.tot - g.left;
+    return h("div", { class: "row small", style: "gap:8px;margin-top:6px" }, h("span", { style: "width:72px;font-weight:700" }, g.sub),
+      h("div", { class: "pl-pb", style: "flex:1" }, h("i", { style: `width:${g.tot ? d / g.tot * 100 : 0}%;background:var(--rev)` })),
+      h("span", { style: "width:92px;text-align:right;font-variant-numeric:tabular-nums" }, `${d}/${g.tot}`)); });
+  return h("div", { class: "panel" + (ok ? " pl-done" : "") },
+    h("div", { class: "row" }, h("h2", { style: "margin:0" }, `🎯 ${plMD(FS.f.until)}までに ${FS.groups.map(g => g.sub).join("・")}`), h("div", { class: "spacer" }),
+      h("span", { class: "small", style: "font-weight:700;font-variant-numeric:tabular-nums" }, `${done}/${FS.tot}枚（${Math.floor(p)}%）`)),
+    h("div", { class: "pl-pb", style: "margin-top:10px;height:10px" }, h("i", { style: `width:${p}%;background:var(--rev)` })),
+    ...rows,
+    h("div", { class: "small", style: "margin-top:10px;font-weight:700" }, verdict),
+    ok || FS.over ? null : h("div", { class: "muted small", style: "margin-top:4px" }, `残り ${FS.left}枚 · あと${FS.days}日（休み券を引いて${FS.studyDays}日） · 今日 ${FS.nT}枚`),
+    FS.next && !FS.over ? h("div", { class: "row", style: "margin-top:10px" }, h("div", { class: "spacer" }),
+      h("button", { class: "btn primary sm", onclick: () => { routeParams.did = FS.next.id; go("study"); } }, `${leafName(parentName(FS.next.name) || "")}›${leafName(FS.next.name)} を学習 →`)) : null);
+}
 function viewToday(main){
   qx(); const P = pl(), s = P.settings, X = plCtx(), { T, logs, totals, idx, idxM } = X;
   const left = plDiff(T, s.examDate), ph = plPhase(T);
@@ -282,7 +331,7 @@ function viewToday(main){
 
   // バナー
   const st = plStreak(X), y = plAdd(T, -1), DT = plDay(X, T), DY = plDay(X, y), tt = DT.q;
-  const quota = DT.cardOn ? `QB ${s.minDaily}問＋カード新規 ${s.cardNewDaily}枚` : `QB ${s.minDaily}問`;
+  const quota = [DT.qOn ? `QB ${s.minDaily}問` : "", DT.cardOn ? `カード新規 ${s.cardNewDaily}枚` : ""].filter(Boolean).join("＋") || "自由";
   let banner = null;
   if (!st.studyDays) banner = h("div", { class: "pl-banner" }, `👋 国試まで約${Math.round(ph.months)}か月。毎日のノルマは ${quota}。下の「今日のノルマ」から始めよう。`);
   else if (!DY.ok && !DT.ok && st.status[y] === "rest") banner = h("div", { class: "pl-banner y" }, `🛌 昨日は休み券を使いました。休みは2日続けないのが続けるコツ。今日は ${quota} をやっておこう。`);
@@ -293,7 +342,7 @@ function viewToday(main){
   const done = tt, min = s.minDaily, pace = Math.ceil(plPaceSum(idxM, T)), goal = Math.max(min, pace);
   const cdk = plCardDeck(), cRoot = cdk ? cdk.id : null;
   const ci0 = buildIndex(); let cLeftRev = 0, cNewAllowed = 0;
-  for (const d of cRoot ? [cdk] : rootDecks()){ const c = deckCounts(d.id, ci0); cLeftRev += c.r + c.l; cNewAllowed += c.n; }
+  for (const d of cRoot ? [cdk] : visibleRootDecks()){ const c = deckCounts(d.id, ci0); cLeftRev += c.r + c.l; cNewAllowed += c.n; }
   const quotaRow = (icon, label, val, unit, need, sub, btn, onclick, color) => {
     const okk = val >= need, scale = Math.max(need, val, 1);
     return h("div", { class: "pl-q" + (okk ? " ok" : "") },
@@ -306,13 +355,14 @@ function viewToday(main){
       h("div", { class: "muted small", style: "margin-top:6px" }, sub));
   };
   const qSub = done >= goal ? `計画ペース ${pace}問もクリア。ここから先は明日の貯金。` : done >= min ? `ノルマ達成！余裕があれば計画ペース（${pace}問）まであと ${goal - done}問。` : `あと ${min - done}問 · 計画ペースは ${pace}問/日`;
-  const qRow = quotaRow("📝", "QB国試", done, "問", min, qSub, done >= min ? "もっと解く" : "解く →", () => { const sg = plSuggest(idx, T)[0]; if (sg) sg.click(); else go("drill"); }, "var(--accent)");
+  const FS = plFocusStat(X);
+  const qRow = !DT.qOn ? null : quotaRow("📝", "QB国試", done, "問", min, qSub, done >= min ? "もっと解く" : "解く →", () => { const sg = plSuggest(idx, T)[0]; if (sg) sg.click(); else go("drill"); }, "var(--accent)");
   let cRow = null;
   if (DT.cardOn){
     const cn = DT.c.n, cNeed = X.stock.left === 0 ? 0 : s.cardNewDaily;
     const cSub = X.stock.left === 0 ? `新規カードはすべて学習済み。復習 ${DT.c.r}回 · 残り ${cLeftRev}枚` : cn >= cNeed ? `ノルマ達成！今日は ${DT.c.r}回答えました · 復習の残り ${cLeftRev}枚` : cNewAllowed === 0 ? `あと ${cNeed - cn}枚ですが、デッキの「新規カード/日」の上限に届いていて今日はもう新規が出ません。デッキの⚙ → オプションで上限をノルマ（${cNeed}枚）以上にしてください。` : `あと ${cNeed - cn}枚 · 復習の残り ${cLeftRev}枚（復習も今日中に0にするのがおすすめ）`;
     cRow = quotaRow("📇", `カード新規（${cdk ? cdk.name : "すべてのデッキ"}）`, cn, "枚", cNeed || s.cardNewDaily, cSub, cn >= cNeed && !cLeftRev ? "見る" : "学習 →",
-      () => { if (cRoot){ routeParams.did = cRoot; go("study"); } else go("decks"); }, "var(--rev)");
+      () => { const fd = FS && !FS.over && FS.left && FS.next; if (fd){ routeParams.did = fd.id; go("study"); } else if (cRoot){ routeParams.did = cRoot; go("study"); } else go("decks"); }, "var(--rev)");
     if (X.stock.left === 0 && DT.c.r > 0) cRow.classList.add("ok");
   }
   const allOK = DT.ok, hr = new Date().getHours();
@@ -320,16 +370,18 @@ function viewToday(main){
   if (allOK) msg = "🎉 今日のノルマ達成！連続記録はつながりました。";
   else if (!DT.any) msg = hr < 12 ? "まずは片方だけでも始めよう。始めてしまえば続きもできます。" : hr < 20 ? "まだ手つかず。QBとカード、やりやすい方から。" : "今日はあと少し。ノルマだけ終わらせて連続記録をつなげよう。";
   else if (!DT.cardOn) msg = `あと ${min - done}問で今日のノルマです。`;
+  else if (!DT.qOn) msg = `あと ${Math.max(0, s.cardNewDaily - DT.c.n)}枚で今日のノルマです。`;
   else msg = !DT.qOK && !DT.cOK ? "いい調子。両方そろえば今日も達成です。" : !DT.qOK ? `カードは達成！あとはQBを ${min - done}問。` : `QBは達成！あとはカードを ${Math.max(0, s.cardNewDaily - DT.c.n)}枚。`;
   wrap.append(h("div", { class: "panel" + (allOK ? " pl-done" : "") },
     h("div", { class: "row" }, h("h2", { style: "margin:0" }, "今日のノルマ"), h("div", { class: "spacer" }),
-      h("span", { class: "small", style: "font-weight:700" + (allOK ? ";color:var(--good)" : "") }, allOK ? "達成 ✓" : `${(DT.qOK ? 1 : 0) + (DT.cardOn && DT.cOK ? 1 : 0)} / ${DT.cardOn ? 2 : 1}`)),
+      h("span", { class: "small", style: "font-weight:700" + (allOK ? ";color:var(--good)" : "") }, allOK ? "達成 ✓" : `${(DT.qOn && DT.qOK ? 1 : 0) + (DT.cardOn && DT.cOK ? 1 : 0)} / ${(DT.qOn ? 1 : 0) + (DT.cardOn ? 1 : 0)}`)),
     h("div", { class: "pl-qs" }, qRow, cRow),
     h("div", { class: "small", style: "margin-top:10px" }, msg)));
+  if (FS && FS.tot) wrap.append(plFocusPanel(FS, T));
 
   // 今日の復習（カード＋QB解き直し）
   const ci = buildIndex(); let cn = 0, cr = 0;
-  for (const d of rootDecks()){ const c = deckCounts(d.id, ci); cn += c.n; cr += c.r + c.l; }
+  for (const d of visibleRootDecks()){ const c = deckCounts(d.id, ci); cn += c.n; cr += c.r + c.l; }
   const qd = PL_BANKS().map(b => [b, qxDue(b).length]);
   wrap.append(h("div", { class: "panel" }, h("h2", {}, "今日の復習"),
     h("div", { class: "tiles" },
@@ -590,7 +642,11 @@ function viewPlan(main){
 
   // 設定
   const ex = h("input", { type: "date", value: s.examDate }); ex.addEventListener("change", () => { if (ex.value){ s.examDate = ex.value; markDirty(); route(true); } });
-  const mn = h("input", { type: "number", min: "1", value: String(s.minDaily), style: "width:80px" }); mn.addEventListener("change", () => { s.minDaily = Math.max(1, parseInt(mn.value) || 1); markDirty(); route(true); });
+  const mn = h("input", { type: "number", min: "0", value: String(s.minDaily), style: "width:80px" }); mn.addEventListener("change", () => { s.minDaily = Math.max(0, parseInt(mn.value) || 0); markDirty(); route(true); });
+  const fsub = h("input", { type: "text", value: (s.focus?.subjects || []).join("、"), placeholder: "例：整形外科、循環器、呼吸器", style: "width:220px" });
+  const fdt = h("input", { type: "date", value: s.focus?.until || "" });
+  const saveFocus = () => { const subs = fsub.value.split(/[、,，\s]+/).map(x => x.trim()).filter(Boolean); s.focus = subs.length && fdt.value ? { subjects: subs, until: fdt.value } : null; markDirty(); route(true); };
+  fsub.addEventListener("change", saveFocus); fdt.addEventListener("change", saveFocus);
   const rs = h("select", {}, ...[0, 1, 2].map(v => h("option", { value: String(v), selected: s.restPerWeek === v }, `${v}日`))); rs.addEventListener("change", () => { s.restPerWeek = +rs.value; markDirty(); route(true); });
   const groups = {}; for (const ch of plChs("qb")) (groups[ch.group] ||= []).push(ch);
   const rot = h("select", {}, h("option", { value: "" }, "なし"), ...Object.entries(groups).map(([g, list]) => h("optgroup", { label: PL_GROUPS[g] || g }, ...list.map(c => h("option", { value: c.id, selected: s.rot === c.id }, c.name)))));
@@ -611,9 +667,10 @@ function viewPlan(main){
   const row = (lab, sub, el) => h("div", { class: "pl-set" }, h("div", { class: "lab" }, lab, h("small", {}, sub)), el);
   wrap.append(h("div", { class: "panel" }, h("h2", {}, "計画の設定"),
     row("国試の日", "カウントダウンと時期の区切りに使います", ex),
-    row("QBの最低ライン（問/日）", "QBをこれだけ解けば、QBのノルマ達成", mn),
+    row("QBの最低ライン（問/日）", "QBをこれだけ解けば、QBのノルマ達成（0でQBはノルマから外す）", mn),
     row("カードの新規ノルマ（枚/日）", "新しく覚え始めるカードの枚数。QBとカードの両方を達成すると連続記録がつながります（0でカードはノルマから外す）", cq),
     row("カードの対象デッキ", "新規ノルマと進み具合を数えるデッキ（サブデッキも含む）", cdSel),
+    row("期限つきの重点目標", "対象デッキの中の科名（、区切り）と期限。「今日」に必要ペースが出て、「学習 →」がその科から始まります", h("div", { class: "row", style: "gap:6px;flex-wrap:wrap;justify-content:flex-end" }, fsub, fdt)),
     row("週の休み券", "この日数までは休んでも連続記録が切れません", rs),
     row("いま回っている科（実習）", "選ぶと、その科のQB分野別の章を「今日なにやる？」で優先して出します", rot),
     row("いつまで", "この日を過ぎたら自動で解除（空欄ならずっと）", ru)));

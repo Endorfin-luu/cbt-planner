@@ -130,7 +130,7 @@ function heatmap(){
 
 function viewProgress(main){
   const T = deckTotals(), t = today();
-  const all = zero(); for (const d of rootDecks()){ const x = T[d.id]; for (const f in all) all[f] += x[f]; }
+  const all = zero(); for (const d of visibleRootDecks()){ const x = T[d.id]; for (const f in all) all[f] += x[f]; }
   const fk = firstKnownDays();
   let week = 0, todayN = 0; const hist = Array(30).fill(0);
   for (const d of fk.values()){ if (d > t - 7) week++; if (d === t) todayN++; const i = 29 - (t - d); if (i >= 0 && i < 30) hist[i]++; }
@@ -186,7 +186,7 @@ function viewProgress(main){
         h("div", { class: "cnt" }, "覚えた ", h("b", {}, known(x).toLocaleString()), ` / ${x.t.toLocaleString()} 枚` + `・残り ${(x.t - known(x)).toLocaleString()} 枚` + (x.m ? `・定着 ${x.m.toLocaleString()}` : "") + (x.l ? `・学習中 ${x.l.toLocaleString()}` : "")))));
     if (isOpen) for (const k of kids) addRow(k, depth + 1);
   };
-  for (const d of rootDecks()) addRow(d, 0);
+  for (const d of visibleRootDecks()) addRow(d, 0);
   main.append(h("h3", { style: "margin-top:22px" }, "デッキごとの進捗"),
     h("div", { class: "panel" }, legend(), tree.children.length ? tree : h("p", { class: "muted", style: "margin:0" }, "カードがまだありません")),
     h("p", { class: "muted small" }, "％は「覚えた」（学習ステップを終えて復習に入った）カードの割合です。▸ でサブデッキを開けます。停止中のカードは数えません。"));

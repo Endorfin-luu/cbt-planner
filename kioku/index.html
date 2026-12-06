@@ -344,6 +344,8 @@ function ensureDeck(name){
 function childrenOf(did){ const n = S.decks[did].name; return Object.values(S.decks).filter(d => parentName(d.name) === n).sort((a,b)=>a.name.localeCompare(b.name,"ja")); }
 function subtreeIds(did){ const n = S.decks[did].name; return new Set(Object.values(S.decks).filter(d => d.name === n || d.name.startsWith(n + "::")).map(d => d.id)); }
 function ancestors(did){ const out = []; let n = S.decks[did]?.name; while (n){ const d = deckByName(n); if (d) out.push(d.id); n = parentName(n); } return out; }
+/** Root decks shown in lists and counted for 「今日」. A deck hidden with ⚙ → 非表示 keeps its cards; it just isn't listed. */
+function visibleRootDecks(){ return rootDecks().filter(d => !d.hidden); }
 function rootDecks(){ return Object.values(S.decks).filter(d => !parentName(d.name) || !deckByName(parentName(d.name))).sort((a,b)=>a.name.localeCompare(b.name,"ja")); }
 function sortedDecks(){ return Object.values(S.decks).sort((a,b)=>a.name.localeCompare(b.name,"ja")); }
 
@@ -1047,8 +1049,9 @@ async function remoteSave(){
     const m = await serverGet(Store.base.doc("meta"));
     if (m.exists && (m.data().gen !== Store.syncedGen || !Object.keys(S.notes || {}).length)){
       const meta = m.data();
-      absorbRemote(await remoteLoad(meta), meta);
-      rerenderKeepScroll();
+      const remote = await remoteLoadOrBroken(meta);
+      if (remote){ absorbRemote(remote, meta); rerenderKeepScroll(); }
+      else if (!Object.keys(S.notes || {}).length) throw new Error("cloud broken and nothing local"); // never overwrite with an empty copy
     }
   } catch(e){
     console.warn("pre-save check failed", e);
@@ -1067,11 +1070,23 @@ async function remoteSave(){
     const parts = []; for (let i=0;i<data.length;i+=size) parts.push(data.slice(i, i+size));
     if (!parts.length) parts.push("");
     const gen = rid();
-    for (let i=0;i<parts.length;i++) await Store.base.doc("c" + i).set({ gen, i, s: parts[i] });
-    await Store.base.doc("meta").set({ v: 1, n: parts.length, enc, gen, savedAt, dev: Store.deviceId });
-    setSyncedGen(gen);
-    const prev = Store.prevChunks; Store.prevChunks = parts.length;
-    for (let i=parts.length;i<prev;i++) { try { await Store.base.doc("c" + i).delete(); } catch(e){} }
+    const prev = Store.prevChunks;
+    const metaDoc = { v: 1, n: parts.length, enc, gen, savedAt, dev: Store.deviceId };
+    if (Store.base.batch && data.length < 8000000){
+      // All chunks and meta in one atomic write: a save cut off halfway (tab closed, network lost)
+      // can no longer leave chunks of two different saves in the cloud, which made every device fail to load.
+      const b = Store.base.batch();
+      for (let i=0;i<parts.length;i++) b.set(Store.base.doc("c" + i), { gen, i, s: parts[i] });
+      b.set(Store.base.doc("meta"), metaDoc);
+      for (let i=parts.length;i<prev;i++) b.delete(Store.base.doc("c" + i));
+      await b.commit();
+      setSyncedGen(gen); Store.prevChunks = parts.length;
+    } else {
+      for (let i=0;i<parts.length;i++) await Store.base.doc("c" + i).set({ gen, i, s: parts[i] });
+      await Store.base.doc("meta").set(metaDoc);
+      setSyncedGen(gen); Store.prevChunks = parts.length;
+      for (let i=parts.length;i<prev;i++) { try { await Store.base.doc("c" + i).delete(); } catch(e){} }
+    }
     Store.lastRemote = savedAt;
     Store.setStatus("ok", "クラウドに保存済み");
   } catch(e){
@@ -1099,6 +1114,12 @@ async function remoteLoad(meta){
   }
   throw new Error("inconsistent");
 }
+/** remoteLoad, but a cloud copy whose chunks don't fit together (an old save that was cut off halfway) gives null.
+ *  It can't be read by any device, so the caller saves this device's full copy over it (others then merge with that). */
+async function remoteLoadOrBroken(meta){
+  try { return await remoteLoad(meta); }
+  catch(e){ if (e && e.message === "inconsistent"){ console.warn("cloud copy is broken; it will be replaced by this device's copy"); Store.cloudBroken = true; return null; } throw e; }
+}
 /* GitHub Pages 版：Firestore の progress コレクションに kioku_user1_meta / kioku_user1_c0… として保存する。
    DocumentReference の get / set / delete / onSnapshot は claude.use("db") と同じ形なので、そのまま Store.base に使える。 */
 const FIREBASE_CONFIG = {
@@ -1123,7 +1144,7 @@ function firestore(){
 function firebaseBase(){
   const db = firestore(); if (!db) return null;
   const prefix = IS_PROD ? "kioku_user1_" : "kioku_localtest_";
-  return { doc: name => db.collection("progress").doc(prefix + name) };
+  return { doc: name => db.collection("progress").doc(prefix + name), batch: () => db.batch() };
 }
 async function initCloud(){
   if (!window.claude || typeof window.claude.use !== "function"){
@@ -1155,9 +1176,16 @@ async function startCloud(base){
         if ((S.savedAt || 0) > Store.lastRemote) await remoteSave(); else Store.setStatus("ok", "クラウドと同期済み");
       } else {
         // Another device saved (or this browser has never synced): merge instead of overwriting either side.
-        const extra = absorbRemote(await remoteLoad(meta), meta);
-        Store.ready = true; route(true);
-        if (extra) await remoteSave(); else Store.setStatus("ok", "クラウドと同期済み");
+        const remote = await remoteLoadOrBroken(meta);
+        if (!remote){
+          Store.ready = true;
+          if (Object.keys(S.notes || {}).length){ Store.prevChunks = Math.max(Store.prevChunks || 0, meta.n || 0); S.savedAt = Math.max(S.savedAt || 0, Date.now()); await remoteSave(); }
+          else Store.setStatus("err", "クラウドのデータが読めません（このブラウザには保存）");
+        } else {
+          const extra = absorbRemote(remote, meta);
+          Store.ready = true; route(true);
+          if (extra) await remoteSave(); else Store.setStatus("ok", "クラウドと同期済み");
+        }
       }
     } else {
       Store.ready = true;
@@ -1183,7 +1211,9 @@ async function pullRemote(){
     const m = await serverGet(Store.base.doc("meta"));
     if (!m.exists || m.data().gen === Store.syncedGen) return;
     const meta = m.data();
-    const extra = absorbRemote(await remoteLoad(meta), meta);
+    const remote = await remoteLoadOrBroken(meta);
+    if (!remote){ markDirty(); return; } // broken cloud copy: our next save replaces it
+    const extra = absorbRemote(remote, meta);
     rerenderKeepScroll();
     toast("別の端末の変更を読み込みました");
     if (extra) markDirty(); else Store.setStatus("ok", "クラウドと同期済み");
@@ -1373,6 +1403,7 @@ document.addEventListener("click", e => { const g = e.target.closest("[data-go]"
 /* ============================================================
    デッキ一覧
    ============================================================ */
+let UI_SHOW_HIDDEN = false;
 function viewDecks(main){
   const idx = buildIndex();
   const total = Object.keys(S.cards).length;
@@ -1393,8 +1424,23 @@ function viewDecks(main){
     tb.append(h("tr", {}, h("td", { style: `padding-left:${10 + depth*20}px` }, tog, h("span", { class: "dname", onclick: () => openDeck(d.id) }, leafName(d.name)), PT ? Progress.deckProgressMini(d.id, PT) : null), num(c.n, "n"), num(c.l, "l"), num(c.r, "r"), h("td", {}, gear)));
     if (!d.collapsed) for (const k of kids) addRow(k, depth + 1);
   };
-  for (const d of rootDecks()) addRow(d, 0);
+  for (const d of visibleRootDecks()) addRow(d, 0);
   wrap.append(tbl);
+  const hid = rootDecks().filter(d => d.hidden);
+  if (hid.length){
+    const box = h("div", { class: "muted small", style: "margin-top:10px" });
+    const tog = h("button", { class: "btn sm", onclick: () => { UI_SHOW_HIDDEN = !UI_SHOW_HIDDEN; route(true); } }, UI_SHOW_HIDDEN ? "隠す" : "表示する");
+    box.append(`非表示のデッキ ${hid.length}個（カードはそのまま）`, " ", tog);
+    if (UI_SHOW_HIDDEN){
+      const ul = h("div", { style: "margin-top:8px;display:flex;flex-direction:column;gap:6px" });
+      for (const d of hid){ const c = deckCounts(d.id, idx); ul.append(h("div", { class: "row", style: "gap:8px" },
+        h("span", { class: "dname", style: "font-weight:700;cursor:pointer", onclick: () => openDeck(d.id) }, d.name),
+        h("span", {}, `新規 ${c.n}・復習 ${c.r + c.l}`), h("div", { class: "spacer" }),
+        h("button", { class: "btn sm", onclick: () => { delete d.hidden; markDirty(); route(true); toast(`「${d.name}」を表示しました`); } }, "表示に戻す"))); }
+      box.append(ul);
+    }
+    wrap.append(box);
+  }
   // 今日のまとめ
   const t0 = dayStartTs(today()); const todays = S.revlog.filter(r => r.id >= t0);
   const studied = todays.length ? `今日は ${todays.length} 枚を ${fmtDur(todays.reduce((a,r)=>a+r.time,0))} で学習しました。` : "今日はまだ学習していません。";
@@ -1422,6 +1468,7 @@ function deckMenu(anchor, d){
     { label: "オプション", run: () => deckOptions(d) },
     { label: "カードを閲覧", run: () => { routeParams.search = `deck:"${d.name}"`; go("browse"); } },
     { label: "CSVで書き出す", run: () => exportCSV(d.id) },
+    ...(!parentName(d.name) ? [{ label: d.hidden ? "表示する" : "非表示にする（カードは残す）", run: () => { if (d.hidden) delete d.hidden; else d.hidden = true; markDirty(); route(true); toast(d.hidden ? `「${d.name}」を非表示にしました。デッキ一覧のいちばん下から戻せます` : "表示しました"); } }] : []),
     { label: "削除", danger: true, run: () => deleteDeck(d) }
   ]);
 }
@@ -2693,5 +2740,6 @@ if ("serviceWorker" in navigator && location.protocol === "https:") navigator.se
 <script src="yomi-art.js"></script>
 <script src="arcade.js"></script>
 <script src="yomi.js"></script>
+<script src="pet-extra.js"></script>
 </body>
 </html>

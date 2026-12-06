@@ -19,13 +19,13 @@ function arc(){
   A.stats ||= {}; A.stats.slot ||= { runs: 0, wins: 0, best: 0 }; A.stats.poker ||= { runs: 0, wins: 0, best: 0, hand: 0 };
   return A;
 }
-/** プレイ券：はじめた日からの QB の記録数 ＋ カードの回答5回で1枚 ＋ はじめの30枚 */
+/** プレイ券：はじめた日からの QB の記録数 ＋ カードの回答5回で1枚 ＋ はじめの30枚 ＋ ミッションのごほうび */
 function arcTickets(){
   const A = arc(), T = plToday(), t0 = dayStartTs(A.startDay ?? today()), t1 = dayStartTs(today());
   let q = 0, qt = 0, c = 0, ct = 0;
   for (const l of Object.values(qx().out)) if (l && l.d >= A.start){ q += l.n || 0; if (l.d === T) qt += l.n || 0; }
   for (const r of S.revlog) if (r.id >= t0){ c++; if (r.id >= t1) ct++; }
-  const earned = ARC_BONUS + q + Math.floor(c / ARC_CARD);
+  const earned = ARC_BONUS + q + Math.floor(c / ARC_CARD) + (A.bonus || 0); // bonus: ペットのミッションのごほうび
   return { earned, left: Math.max(0, earned - A.spent), today: qt + Math.floor(ct / ARC_CARD) };
 }
 function arcPay(n){ const t = arcTickets(); if (t.left < n) return false; arc().spent += n; return true; }

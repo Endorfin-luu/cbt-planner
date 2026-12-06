@@ -118,7 +118,7 @@ function bumpStreak(){
   st.last = t; st.best = Math.max(st.best || 0, st.n); return { used };
 }
 function goalTarget(){ const g = ensure(); return g.goal === "due" ? null : (+g.goal || 50); }
-function dueLeft(){ try { const idx = buildIndex(); return rootDecks().reduce((a, d) => { const c = deckCounts(d.id, idx); return a + c.n + c.r + c.l; }, 0); } catch(e){ return 1; } }
+function dueLeft(){ try { const idx = buildIndex(); return visibleRootDecks().reduce((a, d) => { const c = deckCounts(d.id, idx); return a + c.n + c.r + c.l; }, 0); } catch(e){ return 1; } }
 function goalMet(){ const g = ensure(); return g.goal === "due" ? dueLeft() === 0 && g.daily.cards > 0 : g.daily.cards >= goalTarget(); }
 function goalProgress(){ const g = ensure(); rollDaily(); if (g.goal === "due"){ const left = dueLeft(); const done = g.daily.cards; return { done, total: done + left, label: left ? `あと ${left} 枚` : "達成！" }; } const t = goalTarget(); return { done: Math.min(g.daily.cards, t), total: t, label: `${Math.min(g.daily.cards, t)} / ${t} 枚` }; }
 function rngFrom(str){ let x = hash32(str) || 1; return () => { x ^= x << 13; x >>>= 0; x ^= x >>> 17; x ^= x << 5; x >>>= 0; return x / 4294967296; }; }
@@ -129,6 +129,9 @@ function addXp(n, ev){
   const s = stageFor(g.level);
   if (s > g.evo){ ev.evolve = { from: g.evo, to: s }; g.evo = s; if (s === 4) g.owned.col_gold = true; }
 }
+// pet-extra.js（ミッション・おでかけ・図鑑・殿堂入り）から使う
+Object.assign(G, { ACH, ITEMS, RARITY, START_COLORS, STAGE_LV, need, stageFor, addXp, checkAch, fullness, joy, addFull, addJoy, rollDaily, streakNow, petName, itemName,
+  chestModal: () => chestModal(), gtoast: (...a) => gtoast(...a), showAch: ev => showAch(ev), evolutionModal: (a, b) => evolutionModal(a, b), levelBanner: (a, b) => levelBanner(a, b) });
 function checkAch(ev){
   const g = ensure();
   for (const [id, , , test, coins] of ACH){ if (g.ach[id]) continue; let ok = false; try { ok = test(g); } catch(e){} if (ok){ g.ach[id] = Date.now(); ev.ach.push(id); ev.coins += coins; } }
@@ -278,6 +281,13 @@ class PetView {
       const bgKey = this.o.bg || g.equip.bg || "grass"; const bg = PX.BG[bgKey] || PX.BG.grass;
       const hr = new Date().getHours(); const tod = bgKey === "grass" ? (hr >= 19 || hr < 5 ? "night" : hr >= 17 ? "dusk" : "day") : "day";
       bg.draw(x, this.w, this.h, t, tod);
+    }
+    if (this.o.away && this.o.away()){ // おでかけ中：ペットはいない。立て札だけ
+      const sx = this.petX + 14, gy = this.ground;
+      x.fillStyle = "#7a4a24"; x.fillRect(sx + 5, gy - 10, 2, 10);
+      x.fillStyle = "#a0683a"; x.fillRect(sx, gy - 16, 12, 7); x.fillStyle = "#e2b07c"; x.fillRect(sx + 1, gy - 15, 10, 5);
+      x.fillStyle = "#5c3a26"; for (let i = 0; i < 4; i++) x.fillRect(sx + 2 + i * 2, gy - 13, 1, 1);
+      PX.stepParts(this, x, dt); return;
     }
     const pose = this.pose(t, stage);
     const sw = (stage === 0 ? 14 : stage >= 3 ? 20 : 18) - Math.min(6, pose.jump);
@@ -441,7 +451,7 @@ G.homePanel = function(){
     wrap.append(eggs);
     return wrap;
   }
-  const view = new PetView({ w: 96, h: 64, scale: 3, scene: true, cls: "gscene", onClick: () => petPet(view) });
+  const view = new PetView({ w: 96, h: 64, scale: 3, scene: true, cls: "gscene", away: () => !!(G.isAway && G.isAway()), onClick: () => { if (G.isAway && G.isAway()){ G.openTrip && G.openTrip(); return; } petPet(view); } });
   G._home = view;
   const stage = g.evo, lvNeed = need(g.level);
   const prog = goalProgress();
@@ -471,6 +481,7 @@ G.homePanel = function(){
 function petPet(view){
   const g = ensure(); rollDaily();
   view.react("pet"); SFX.pet();
+  try { G.hook && G.hook("pet"); } catch(e){}
   if ((g.daily.pets || 0) < 10){ g.daily.pets = (g.daily.pets || 0) + 1; addJoy(3); g.stats.pets = (g.stats.pets || 0) + 1; const ev = { ach: [], coins: 0 }; checkAch(ev); if (ev.coins){ g.coins += ev.coins; showAch(ev); } markDirty(); }
 }
 async function rename(){
@@ -485,7 +496,7 @@ function feedMenu(view){
   const btns = foods.map(k => ({ label: `${ITEMS[k].name}をあげる（のこり${g.inv[k]}）`, primary: true, value: k }));
   modal({ title: "おやつをあげる", body: el("p", { class: "muted small" }, "まんぷくとごきげんが上がります。ふだんのごはんはカードを解くこと！"), buttons: [{ label: "やめる", value: null }, ...btns] }).then(k => {
     if (!k) return;
-    g.inv[k]--; addFull(ITEMS[k].full); addJoy(ITEMS[k].joy); markDirty(); SFX.eat();
+    g.inv[k]--; addFull(ITEMS[k].full); addJoy(ITEMS[k].joy); try { G.hook && G.hook("feed"); } catch(e){} markDirty(); SFX.eat();
     route(true); setTimeout(() => G._home && G._home.react("eat"), 60);
   });
 }
