@@ -33,7 +33,10 @@ function pl(){
   if (!S.pl || typeof S.pl !== "object") S.pl = {};
   const p = S.pl;
   // cardNewDaily: カードの新規ノルマ（枚/日、0 ならカードは連続記録に入れない）／cardDeck: その対象デッキ名（"" ならすべて）
-  p.settings = Object.assign({ examDate: "2029-02-03", minDaily: 5, restPerWeek: 1, rot: "", rotUntil: "", cardNewDaily: 20, cardDeck: "", focus: null }, p.settings || {});
+  // 足りない項目だけ埋める（オブジェクトを作り直さない：作り直すと、画面を描いたときに受け取った settings への変更が消えてしまう）
+  const def = { examDate: "2029-02-03", minDaily: 5, restPerWeek: 1, rot: "", rotUntil: "", cardNewDaily: 20, cardDeck: "", focus: null };
+  if (!p.settings || typeof p.settings !== "object") p.settings = {};
+  for (const k in def) if (!(k in p.settings)) p.settings[k] = def[k];
   p.plan ||= {};
   p.plan.qb ||= [{ due: "2028-03-31", wrongOnly: false }, { due: "2028-09-30", wrongOnly: false }, { due: "2028-12-31", wrongOnly: true }];
   p.plan.kai ||= [{ due: "2029-01-15", wrongOnly: false }];
