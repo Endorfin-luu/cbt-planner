@@ -38,7 +38,22 @@ function pl(){
   p.plan.qb ||= [{ due: "2028-03-31", wrongOnly: false }, { due: "2028-09-30", wrongOnly: false }, { due: "2028-12-31", wrongOnly: true }];
   p.plan.kai ||= [{ due: "2029-01-15", wrongOnly: false }];
   p.logs ||= []; p.tomb ||= []; p.weekGoals ||= {};
+  if (!p.setupKj) plSetupKijutsu(p);
   return p;
+}
+/* 一度だけ（2026/12）：「さとし記述デッキを終わらせる」に合わせる。対象デッキを記述デッキに、QBはノルマから外し、
+   1/15までの重点（整形外科・循環器＝胸部・呼吸器＝胸部）を入れ、ほかのデッキは非表示（カードは残す）。
+   記述デッキがまだ読み込まれていないときは何もしない（データの読み込み後にもう一度呼ばれる） */
+function plSetupKijutsu(p){
+  const root = typeof deckByName === "function" ? deckByName("さとし記述デッキ") : null; if (!root) return;
+  const st = p.settings;
+  if (!st.cardDeck) st.cardDeck = root.name;
+  st.minDaily = 0;
+  if (!st.focus) st.focus = { subjects: ["整形外科", "循環器", "呼吸器"], until: "2027-01-15" };
+  for (const d of rootDecks()) if (d.id !== root.id) d.hidden = true;
+  if (st.cardNewDaily > 0) for (const id of subtreeIds(root.id)){ const x = S.decks[id], lim = opts(id).newPerDay; if (lim > 0 && lim < st.cardNewDaily) x.opts = Object.assign({}, x.opts, { newPerDay: st.cardNewDaily }); }
+  p.setupKj = Date.now();
+  try { markDirty(); } catch(e){}
 }
 const plPlan = b => pl().plan[b];
 function plChs(b){
