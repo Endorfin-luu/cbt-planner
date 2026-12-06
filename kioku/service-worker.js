@@ -1,5 +1,5 @@
 // Kioku 用。スコープは /cbt-planner/kioku/。ネットワーク優先（オフライン時はキャッシュ）。
-const CACHE = 'kioku-v15';
+const CACHE = 'kioku-v16';
 const PRECACHE = [
   '/cbt-planner/kioku/',
   '/cbt-planner/kioku/index.html',
@@ -22,6 +22,7 @@ const PRECACHE = [
   '/cbt-planner/kioku/flow.js',
   '/cbt-planner/kioku/roadmap.js',
   '/cbt-planner/kioku/ui-nav.js',
+  '/cbt-planner/kioku/ui-motion.js',
   '/cbt-planner/kioku/manifest.json',
 ];
 self.addEventListener('install', e => {
