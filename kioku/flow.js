@@ -42,13 +42,15 @@ function subjects(){
     return Object.assign(o, { decks: [...o.decks].map(id => S.decks[id]).sort((a, b) => a.name.localeCompare(b.name, "ja")),
       ch: q ? ch : null, qbTot: q ? q.n : 0, qbDone: q ? Math.min(q.n, qbDone(ch)) : 0, started: o.tot - o.left });
   });
-  const rank = o => rs.includes(o.sub) ? -2000 + rs.indexOf(o.sub) : fs.includes(o.sub) ? -1000 + fs.indexOf(o.sub) : o.ch ? QB_CH[o.ch].i : 500;
+  const ord = S_().subOrder || []; // 科の順番ボードで決めた順番
+  const rank = o => rs.includes(o.sub) ? -2000 + rs.indexOf(o.sub) : fs.includes(o.sub) ? -1000 + fs.indexOf(o.sub) : ord.includes(o.sub) ? -500 + ord.indexOf(o.sub) : o.ch ? QB_CH[o.ch].i : 500;
   list.sort((a, b) => rank(a) - rank(b) || a.sub.localeCompare(b.sub, "ja"));
   for (const o of list) o.stage = o.left === 0 ? (o.ch && o.qbDone < o.qbTot ? "qb" : "done") : o.started > 0 ? "kj" : "todo";
   _subs = { at: Date.now(), list };
   return list;
 }
 F.subjects = subjects;
+F.refresh = () => { _subs.at = 0; };
 const subDeckWithNew = subs => { const idx = buildIndex(); for (const o of subjects()) if (subs.includes(o.sub)) for (const d of o.decks) if (deckCounts(d.id, idx).n > 0) return d; return null; };
 
 /* ---------- 実習 ---------- */
@@ -168,7 +170,8 @@ function flowPanel(){
     h("p", { class: "muted small", style: "margin:8px 0 4px" }, "記述を全部はじめた科は、同じ科の QB 分野別へ。QB が終わったら「完了」。"),
     ...main.map(o => subRow(o, { hl: o.stage === "qb" })),
     h("div", { class: "row", style: "margin-top:10px;gap:8px;flex-wrap:wrap" },
-      h("button", { class: "btn sm", disabled: !weakN, onclick: () => F.startWeak(null) }, `🔁 苦手${weakN}枚を解き直す`), h("div", { class: "spacer" }), tog),
+      h("button", { class: "btn sm", disabled: !weakN, onclick: () => F.startWeak(null) }, `🔁 苦手${weakN}枚を解き直す`), h("div", { class: "spacer" }),
+      h("button", { class: "btn sm", onclick: () => F.board && F.board() }, "🗂 科の順番ボード"), tog),
     all);
 }
 function rotPanel(){

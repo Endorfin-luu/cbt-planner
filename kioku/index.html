@@ -170,9 +170,11 @@ label.lbl{display:block;font-size:.82rem;color:var(--ink2);margin:10px 0 4px;fon
 .grid2{display:grid;grid-template-columns:1fr 1fr;gap:4px 14px}
 @media(max-width:560px){.grid2{grid-template-columns:1fr}}
 .toast{position:fixed;bottom:22px;left:50%;transform:translateX(-50%);background:var(--ink);color:var(--surface);padding:9px 16px;border-radius:10px;z-index:200;font-size:.9rem;box-shadow:var(--shadow);transition:opacity .3s}
-.menu{position:absolute;background:var(--surface);border:1px solid var(--line);border-radius:10px;box-shadow:0 8px 28px rgba(0,0,0,.18);padding:5px;z-index:120;min-width:170px}
+.menu{position:absolute;transform-origin:top right;animation:menuIn .16s cubic-bezier(.2,1.2,.4,1);background:var(--surface);border:1px solid var(--line);border-radius:10px;box-shadow:0 8px 28px rgba(0,0,0,.18);padding:5px;z-index:120;min-width:170px}
 .menu button{display:block;width:100%;text-align:left;border:0;background:none;padding:7px 10px;border-radius:7px;cursor:pointer}
 .menu button:hover{background:var(--surface2)}
+@keyframes menuIn{from{opacity:0;transform:scale(.92) translateY(-4px)}to{opacity:1;transform:none}}
+.iconbtn.kebab{font-size:1.15rem;font-weight:700;line-height:1;width:30px;border-radius:50%}
 .menu button.danger{color:var(--learn)}
 .banner{background:var(--accent-soft);color:var(--ink);border-radius:10px;padding:10px 14px;margin-bottom:14px;font-size:.88rem}
 .tagchip{display:inline-block;background:var(--surface2);border:1px solid var(--line);border-radius:999px;padding:0 8px;font-size:.78rem;margin-right:3px}
@@ -209,8 +211,8 @@ pre.preview{background:var(--surface2);border:1px solid var(--line);border-radiu
 </header>
 <main id="view"></main>
 <div class="tip" id="tip"></div>
-<script src="pixel.js?v=20261207a"></script>
-<script src="game.js?v=20261207a"></script>
+<script src="pixel.js?v=20261207c"></script>
+<script src="game.js?v=20261207c"></script>
 <script>
 "use strict";
 /* ============================================================
@@ -1434,8 +1436,8 @@ function viewDecks(main){
     const c = deckCounts(d.id, idx), kids = childrenOf(d.id);
     const num = (v, cls) => h("td", { class: v ? cls : "zero" }, String(v));
     const tog = kids.length ? h("span", { class: "tog", onclick: () => { d.collapsed = !d.collapsed; markDirty(); route(true); } }, d.collapsed ? "▸" : "▾") : h("span", { class: "tog" }, "");
-    const gear = h("button", { class: "iconbtn", title: "操作", onclick: e => deckMenu(e.currentTarget, d) }, "⚙");
-    tb.append(h("tr", {}, h("td", { style: `padding-left:${10 + depth*20}px` }, tog, h("span", { class: "dname", onclick: () => openDeck(d.id) }, leafName(d.name)), PT ? Progress.deckProgressMini(d.id, PT) : null), num(c.n, "n"), num(c.l, "l"), num(c.r, "r"), h("td", {}, gear)));
+    const gear = h("button", { class: "iconbtn kebab", title: "操作", "aria-label": "操作", onclick: e => deckMenu(e.currentTarget, d) }, "⋮");
+    tb.append(h("tr", { "data-did": d.id }, h("td", { style: `padding-left:${10 + depth*20}px` }, tog, h("span", { class: "dname", onclick: () => openDeck(d.id) }, leafName(d.name)), PT ? Progress.deckProgressMini(d.id, PT) : null), num(c.n, "n"), num(c.l, "l"), num(c.r, "r"), h("td", {}, gear)));
     if (!d.collapsed) for (const k of kids) addRow(k, depth + 1);
   };
   for (const d of visibleRootDecks()) addRow(d, 0);
@@ -2192,7 +2194,7 @@ function viewBrowse(main){
     const dis = !nSel;
     actions.append(
       h("button", { class: "btn sm", disabled: dis, onclick: () => { const cs = selCards(); const anyActive = cs.some(c => c.queue !== -1); cs.forEach(c => setSuspended(c, anyActive)); markDirty(); draw(); toast(anyActive ? "一時停止しました" : "再開しました"); } }, "一時停止切替"),
-      h("button", { class: "btn sm", disabled: dis, onclick: async () => { const sel = deckSelect(S.conf.lastDeck, { style: "width:100%" }); const v = await modal({ title: "デッキを変更", body: sel, buttons: [{ label: "キャンセル", value: null }, { label: "移動", primary: true, onClick: () => sel.value }] }); if (!v) return; selCards().forEach(c => c.did = v); markDirty(); draw(); } }, "デッキ変更"),
+      h("button", { class: "btn sm", disabled: dis, onclick: async () => { const sel = deckSelect(S.conf.lastDeck, { style: "width:100%" }); const v = await modal({ title: "デッキを変更", body: sel, buttons: [{ label: "キャンセル", value: null }, { label: "移動", primary: true, onClick: () => sel.value }] }); if (!v) return; selCards().forEach(c => { c.did = v; c.mod = Date.now(); }); markDirty(); draw(); } }, "デッキ変更"),
       h("button", { class: "btn sm", disabled: dis, onclick: async () => { const v = await promptDlg("タグを追加", "", "スペース区切り"); if (!v) return; const tags = v.split(/\s+/).filter(Boolean); const nids = new Set(selCards().map(c => c.nid)); for (const nid of nids){ const n = S.notes[nid]; for (const t of tags) if (!n.tags.includes(t)) n.tags.push(t); } markDirty(); draw(); } }, "タグ追加"),
       h("button", { class: "btn sm", disabled: dis, onclick: async () => { const v = await promptDlg("タグを削除", "", "スペース区切り"); if (!v) return; const tags = v.split(/\s+/).filter(Boolean); const nids = new Set(selCards().map(c => c.nid)); for (const nid of nids){ const n = S.notes[nid]; n.tags = n.tags.filter(t => !tags.includes(t)); } markDirty(); draw(); } }, "タグ削除"),
       h("button", { class: "btn sm", disabled: dis, onclick: async () => { if (!await confirmDlg(`${nSel} 枚を新規カードに戻します（学習履歴の進み具合がリセットされます）。`)) return; selCards().forEach(resetCard); markDirty(); draw(); } }, "新規に戻す"),
@@ -2207,7 +2209,7 @@ function viewBrowse(main){
     for (const { c } of decorated.slice(0, browseState.limit)){
       const n = S.notes[c.nid];
       const cb = h("input", { type: "checkbox", checked: browseState.sel.has(c.id), onclick: e => { e.stopPropagation(); if (e.target.checked) browseState.sel.add(c.id); else browseState.sel.delete(c.id); draw(); } });
-      const tr = h("tr", { class: (browseState.editing === c.nid ? "sel " : "") + (c.queue === -1 ? "susp " : "") + (c.flag ? "f" + c.flag : "") }, h("td", {}, cb), ...cols.map(col => h("td", { class: col.cls || "", title: col.v(c, n) }, col.v(c, n))));
+      const tr = h("tr", { "data-cid": c.id, class: (browseState.editing === c.nid ? "sel " : "") + (c.queue === -1 ? "susp " : "") + (c.flag ? "f" + c.flag : "") }, h("td", {}, cb), ...cols.map(col => h("td", { class: col.cls || "", title: col.v(c, n) }, col.v(c, n))));
       tr.addEventListener("click", () => { browseState.editing = c.nid; browseState.editingCard = c.id; draw(); });
       tb.append(tr);
     }
@@ -2744,22 +2746,24 @@ loadLocalDB().then(v => {
 }).catch(e => { console.warn(e); StateDB.ready = true; }).finally(initCloud);
 if ("serviceWorker" in navigator && location.protocol === "https:") navigator.serviceWorker.register("service-worker.js").catch(() => {});
 </script>
-<script src="qbank.js?v=20261207a"></script>
-<script src="planner.js?v=20261207a"></script>
-<script src="ability.js?v=20261207a"></script>
-<script src="progress.js?v=20261207a"></script>
-<script src="hospital.js?v=20261207a"></script>
-<script src="arcade-core.js?v=20261207a"></script>
-<script src="arcade-art.js?v=20261207a"></script>
-<script src="yomi-core.js?v=20261207a"></script>
-<script src="yomi-art-data.js?v=20261207a"></script>
-<script src="yomi-art.js?v=20261207a"></script>
-<script src="arcade.js?v=20261207a"></script>
-<script src="yomi.js?v=20261207a"></script>
-<script src="pet-extra.js?v=20261207a"></script>
-<script src="stats-extra.js?v=20261207a"></script>
-<script src="flow.js?v=20261207a"></script>
-<script src="roadmap.js?v=20261207a"></script>
-<script src="ui-nav.js?v=20261207a"></script>
+<script src="qbank.js?v=20261207c"></script>
+<script src="planner.js?v=20261207c"></script>
+<script src="ability.js?v=20261207c"></script>
+<script src="progress.js?v=20261207c"></script>
+<script src="hospital.js?v=20261207c"></script>
+<script src="arcade-core.js?v=20261207c"></script>
+<script src="arcade-art.js?v=20261207c"></script>
+<script src="yomi-core.js?v=20261207c"></script>
+<script src="yomi-art-data.js?v=20261207c"></script>
+<script src="yomi-art.js?v=20261207c"></script>
+<script src="arcade.js?v=20261207c"></script>
+<script src="yomi.js?v=20261207c"></script>
+<script src="pet-extra.js?v=20261207c"></script>
+<script src="stats-extra.js?v=20261207c"></script>
+<script src="flow.js?v=20261207c"></script>
+<script src="roadmap.js?v=20261207c"></script>
+<script src="ui-nav.js?v=20261207c"></script>
+<script src="ui-motion.js?v=20261207c"></script>
+<script src="ui-more.js?v=20261207c"></script>
 </body>
 </html>

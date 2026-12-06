@@ -494,12 +494,15 @@ function feedMenu(view){
   const foods = ["cookie", "cake"].filter(k => g.inv[k]);
   if (!foods.length){ toast("おやつがありません。ショップで買えます"); return; }
   const btns = foods.map(k => ({ label: `${ITEMS[k].name}をあげる（のこり${g.inv[k]}）`, primary: true, value: k }));
-  modal({ title: "おやつをあげる", body: el("p", { class: "muted small" }, "まんぷくとごきげんが上がります。ふだんのごはんはカードを解くこと！"), buttons: [{ label: "やめる", value: null }, ...btns] }).then(k => {
-    if (!k) return;
-    g.inv[k]--; addFull(ITEMS[k].full); addJoy(ITEMS[k].joy); try { G.hook && G.hook("feed"); } catch(e){} markDirty(); SFX.eat();
-    route(true); setTimeout(() => G._home && G._home.react("eat"), 60);
-  });
+  modal({ title: "おやつをあげる", body: el("p", { class: "muted small" }, "まんぷくとごきげんが上がります。ふだんのごはんはカードを解くこと！"), buttons: [{ label: "やめる", value: null }, ...btns] }).then(k => { if (k) G.feed(k); });
 }
+/** おやつを1つあげる（ホームでペットにドラッグしたときも使う） */
+G.feed = function(k){
+  const g = ensure(); if (!g.inv[k] || !ITEMS[k]) return false;
+  g.inv[k]--; addFull(ITEMS[k].full); addJoy(ITEMS[k].joy); try { G.hook && G.hook("feed"); } catch(e){} markDirty(); SFX.eat();
+  route(true); setTimeout(() => G._home && G._home.react("eat"), 60);
+  return true;
+};
 
 /* ---------- 学習中のバー ---------- */
 G.studyBar = function(){
