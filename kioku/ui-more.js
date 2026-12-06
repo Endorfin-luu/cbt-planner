@@ -11,8 +11,8 @@
        ドラッグで順番を変えられ、カードの真ん中に重ねると2つを入れ替える
    - 14 慣性スクロール：はみ出した横並び（上のメニュー・ボードの列など）はマウスでつかんで、はじくと滑る
    メニュー
-   - 01 ハンバーガー・02 全画面メニュー：狭い画面では左上の☰（×に変わる）で全部のタブを大きく出す
-   - 03 メガメニュー・14 ドリルダウン：広い画面で「デッキ」にカーソルを合わせると、デッキの一覧を大きく出す。
+   - 01 ハンバーガー：ui-sidebar.js（狭い画面ではプッシュメニュー）
+   - 03 メガメニュー・14 ドリルダウン：広い画面でサイドバーの「学習」にカーソルを合わせると、デッキの一覧を大きく出す。
        子デッキのあるデッキは押すと下の階層が横から出る
    - 10 ラジアルメニュー：ホームのペットを右クリック／長押しすると、まわりに円形にボタンが出る
    - 11 ケバブメニュー・04 ドロップダウン：デッキの「⋮」とメニューのふわっと出る動き（index.html）
@@ -382,41 +382,11 @@ function flick(el){
 }
 flick(document.getElementById("nav"));
 
-/* ================= 01・02 ハンバーガー → 全画面メニュー（狭い画面） ================= */
-const TABS = [["today", "🏠", "今日"], ["decks", "🗂", "デッキ"], ["drill", "📝", "問題演習"], ["plan", "🗓", "計画"], ["power", "📈", "実力"], ["hospital", "🎮", "ゲーム"],
-  ["add", "➕", "追加"], ["browse", "🔎", "閲覧"], ["progress", "📊", "進捗"], ["stats", "📉", "統計"], ["settings", "⚙", "設定"]];
-const burger = h("button", { class: "burger", "aria-label": "メニュー", "aria-expanded": "false" }, h("i"), h("i"), h("i"));
-const full = h("div", { class: "fullnav" });
-document.querySelector(".topbar")?.prepend(burger); document.body.append(full);
-function openFull(on){
-  burger.classList.toggle("x", on); burger.setAttribute("aria-expanded", String(on)); full.classList.toggle("on", on); document.body.classList.toggle("noscroll", on);
-  if (!on) return;
-  full.innerHTML = "";
-  const cur = typeof currentView !== "undefined" ? currentView : "";
-  full.append(h("div", { class: "fn-grid" }, ...TABS.map(([v, ic, nm], i) => h("button", { class: "fn-item" + (cur === v ? " on" : ""), style: `--i:${i}`, onclick: () => { openFull(false); go(v); } }, h("span", { class: "fn-ic" }, ic), nm))));
-  try { const gh = window.Flow && Flow.ghost(); if (gh) full.append(h("p", { class: "fn-note" }, gh.diff >= 0 ? `👻 ゴーストより +${gh.diff}枚` : `👻 ゴーストに ${-gh.diff}枚 遅れ`)); } catch(e){}
-}
-burger.addEventListener("click", () => openFull(!full.classList.contains("on")));
-full.addEventListener("click", e => { if (e.target === full) openFull(false); });
-window.addEventListener("hashchange", () => openFull(false));
-css.push(`
-.burger{display:none;position:relative;width:34px;height:34px;border:0;background:none;cursor:pointer;flex:none}
-.burger i{position:absolute;left:8px;width:18px;height:2px;border-radius:1px;background:var(--ink);transition:transform .25s,opacity .2s,top .25s}
-.burger i:nth-child(1){top:11px}.burger i:nth-child(2){top:16px}.burger i:nth-child(3){top:21px}
-.burger.x i:nth-child(1){top:16px;transform:rotate(45deg)}.burger.x i:nth-child(2){opacity:0}.burger.x i:nth-child(3){top:16px;transform:rotate(-45deg)}
-.fullnav{position:fixed;inset:0;z-index:19;background:var(--bg);padding:70px 18px 24px;opacity:0;pointer-events:none;clip-path:circle(0 at 30px 26px);transition:clip-path .38s cubic-bezier(.3,1,.4,1),opacity .2s}
-.fullnav.on{opacity:1;pointer-events:auto;clip-path:circle(150% at 30px 26px)}
-.fn-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
-.fn-item{display:flex;flex-direction:column;align-items:center;gap:4px;padding:16px 6px;border-radius:14px;border:1px solid var(--line);background:var(--surface);font-weight:700;cursor:pointer;opacity:0;transform:translateY(10px);transition:opacity .2s,transform .25s;transition-delay:calc(var(--i) * 25ms)}
-.fullnav.on .fn-item{opacity:1;transform:none}
-.fn-item.on{border-color:var(--accent);color:var(--accent);background:var(--accent-soft)}
-.fn-ic{font-size:1.5rem}
-.fn-note{text-align:center;margin-top:16px;font-weight:700}
-body.noscroll{overflow:hidden}
-@media (max-width:720px){.burger{display:block}}`);
+/* 01・02 ハンバーガー：ui-sidebar.js（左のサイドバー・狭い画面ではプッシュメニュー）に置きかえた */
 
 /* ================= 03・14 メガメニュー＋ドリルダウン（広い画面の「デッキ」） ================= */
-const deckBtn = document.querySelector('#nav button[data-go="decks"]');
+// サイドバーは描き直されるので、そのつど「学習」のボタンを探す
+const deckBtnNow = () => document.querySelector('.side [data-id="decks"]') || document.querySelector('#nav button[data-go="decks"]');
 const mega = h("div", { class: "mega" });
 document.body.append(mega);
 let megaT = null, stack = [];
@@ -441,20 +411,21 @@ function megaDraw(){
   mega.innerHTML = ""; mega.append(pane);
 }
 function openMega(){
-  if (window.innerWidth < 900 || !deckBtn) return;
+  const deckBtn = deckBtnNow();
+  if (window.innerWidth < 900 || !deckBtn || document.querySelector(".side .side-edit.on")) return;
   clearTimeout(megaT); if (mega.classList.contains("on")) return;
   stack = []; megaDraw();
-  const r = deckBtn.getBoundingClientRect(); mega.style.top = (r.bottom + 6) + "px"; mega.style.left = Math.max(12, r.left - 40) + "px";
+  const r = deckBtn.getBoundingClientRect();
+  if (deckBtn.closest(".side")){ mega.style.top = Math.max(8, r.top - 10) + "px"; mega.style.left = (r.right + 10) + "px"; } // サイドバーの右に出す
+  else { mega.style.top = (r.bottom + 6) + "px"; mega.style.left = Math.max(12, r.left - 40) + "px"; }
   mega.classList.add("on");
 }
 function closeMega(){ clearTimeout(megaT); mega.classList.remove("on"); }
-if (deckBtn){
-  deckBtn.addEventListener("mouseenter", () => { clearTimeout(megaT); megaT = setTimeout(openMega, 220); });
-  deckBtn.addEventListener("mouseleave", () => { clearTimeout(megaT); megaT = setTimeout(closeMega, 260); });
-  mega.addEventListener("mouseenter", () => clearTimeout(megaT));
-  mega.addEventListener("mouseleave", () => { megaT = setTimeout(closeMega, 260); });
-  deckBtn.addEventListener("click", closeMega);
-}
+document.addEventListener("mouseover", e => { const b = deckBtnNow(); if (b && b.contains(e.target) && !(e.relatedTarget && b.contains(e.relatedTarget))){ clearTimeout(megaT); megaT = setTimeout(openMega, 220); } });
+document.addEventListener("mouseout", e => { const b = deckBtnNow(); if (b && b.contains(e.target) && !(e.relatedTarget && b.contains(e.relatedTarget))){ clearTimeout(megaT); megaT = setTimeout(closeMega, 260); } });
+mega.addEventListener("mouseenter", () => clearTimeout(megaT));
+mega.addEventListener("mouseleave", () => { megaT = setTimeout(closeMega, 260); });
+document.addEventListener("click", e => { const b = deckBtnNow(); if (b && b.contains(e.target)) closeMega(); });
 window.addEventListener("hashchange", closeMega);
 css.push(`
 .mega{position:fixed;z-index:30;width:min(760px,calc(100vw - 24px));max-height:70vh;overflow:hidden;background:var(--surface);border:1px solid var(--line);border-radius:16px;box-shadow:0 18px 50px rgba(0,0,0,.18);opacity:0;transform:translateY(-8px);pointer-events:none;transition:opacity .16s,transform .2s cubic-bezier(.3,1.3,.5,1)}
