@@ -214,10 +214,10 @@ pre.preview{background:var(--surface2);border:1px solid var(--line);border-radiu
 </header>
 <main id="view"></main>
 <div class="tip" id="tip"></div>
-<script src="icons.js?v=20261207g"></script>
-<script src="souvenir-art.js?v=20261207g"></script>
-<script src="pixel.js?v=20261207g"></script>
-<script src="game.js?v=20261207g"></script>
+<script src="icons.js?v=20261208a"></script>
+<script src="souvenir-art.js?v=20261208a"></script>
+<script src="pixel.js?v=20261208a"></script>
+<script src="game.js?v=20261208a"></script>
 <script>
 "use strict";
 /* ============================================================
@@ -1084,6 +1084,7 @@ async function remoteSave(){
     // Ask the server itself (not the offline cache): when offline this fails and we retry later,
     // instead of queueing a write that would overwrite newer data when the connection comes back.
     const m = await serverGet(Store.base.doc("meta"));
+    Store.curMeta = m.exists ? m.data() : null;
     if (m.exists && (m.data().gen !== Store.syncedGen || !Object.keys(S.notes || {}).length)){
       const meta = m.data();
       const remote = await remoteLoadOrBroken(meta);
@@ -1107,23 +1108,28 @@ async function remoteSave(){
     const parts = []; for (let i=0;i<data.length;i+=size) parts.push(data.slice(i, i+size));
     if (!parts.length) parts.push("");
     const gen = rid();
-    const prev = Store.prevChunks;
-    const metaDoc = { v: 1, n: parts.length, enc, gen, savedAt, dev: Store.deviceId };
-    if (Store.base.batch && data.length < 8000000){
-      // All chunks and meta in one atomic write: a save cut off halfway (tab closed, network lost)
-      // can no longer leave chunks of two different saves in the cloud, which made every device fail to load.
+    // 2026-12-08: チャンクの名前に保存ごとの gen を入れる（"<gen>_0", "<gen>_1"…）。
+    // 以前は毎回 c0, c1… を上書きしていたので、電波の切れた端末に残っていた古い保存の書き込みが
+    // 何日もたってから届くと、最新の保存のチャンクを1個だけ上書きして、クラウド全体が読めなくなった。
+    // 名前が保存ごとに違えば、遅れて届いた古い書き込みは別の名前に入るだけで害がない。
+    // ひとつ前の保存のチャンクは消さずに残す（バックアップ）。その前のものをここで消す。
+    const cur = Store.curMeta;
+    const k = gen + "_";
+    const metaDoc = { v: 2, k, n: parts.length, enc, gen, savedAt, dev: Store.deviceId,
+      prevK: cur ? (cur.k || "c") : null, prevN: cur ? cur.n : 0, prevGen: cur ? cur.gen : null };
+    const drop = cur && cur.prevK && cur.prevK !== k ? { k: cur.prevK, n: cur.prevN || 0 } : null;
+    if (Store.base.batch && data.length < 8000000 && parts.length + (drop ? drop.n : 0) < 480){
       const b = Store.base.batch();
-      for (let i=0;i<parts.length;i++) b.set(Store.base.doc("c" + i), { gen, i, s: parts[i] });
+      for (let i=0;i<parts.length;i++) b.set(Store.base.doc(k + i), { gen, i, s: parts[i] });
       b.set(Store.base.doc("meta"), metaDoc);
-      for (let i=parts.length;i<prev;i++) b.delete(Store.base.doc("c" + i));
+      if (drop) for (let i=0;i<drop.n;i++) b.delete(Store.base.doc(drop.k + i));
       await b.commit();
-      setSyncedGen(gen); Store.prevChunks = parts.length;
     } else {
-      for (let i=0;i<parts.length;i++) await Store.base.doc("c" + i).set({ gen, i, s: parts[i] });
+      for (let i=0;i<parts.length;i++) await Store.base.doc(k + i).set({ gen, i, s: parts[i] });
       await Store.base.doc("meta").set(metaDoc);
-      setSyncedGen(gen); Store.prevChunks = parts.length;
-      for (let i=parts.length;i<prev;i++) { try { await Store.base.doc("c" + i).delete(); } catch(e){} }
+      if (drop) for (let i=0;i<drop.n;i++) { try { await Store.base.doc(drop.k + i).delete(); } catch(e){} }
     }
+    setSyncedGen(gen); Store.prevChunks = parts.length; Store.curMeta = metaDoc; Store.cloudBroken = false;
     Store.lastRemote = savedAt;
     Store.setStatus("ok", "クラウドに保存済み");
   } catch(e){
@@ -1136,19 +1142,28 @@ async function remoteSave(){
     if (Store.pullAgain){ Store.pullAgain = false; setTimeout(pullRemote, 500); } // another device saved while we were saving
   }
 }
+async function loadSet(k, n, gen, enc){
+  const parts = [];
+  for (let i=0;i<n;i++){
+    // サーバーから読む（端末に残った古いキャッシュと混ざると「壊れている」と誤判定して上書きしてしまう）
+    const s = await serverGet(Store.base.doc(k + i));
+    const d = s.exists ? s.data() : null;
+    if (!d || d.gen !== gen) return null;
+    parts.push(d.s);
+  }
+  const str = parts.join("");
+  return JSON.parse(enc === "gz" ? await gunz(str) : str);
+}
 async function remoteLoad(meta){
   for (let attempt = 0; attempt < 3; attempt++){
-    const parts = []; let ok = true;
-    for (let i=0;i<meta.n;i++){
-      // サーバーから読む（端末に残った古いキャッシュと混ざると「壊れている」と誤判定して上書きしてしまう）
-      const s = await serverGet(Store.base.doc("c" + i));
-      const d = s.exists ? s.data() : null;
-      if (!d || d.gen !== meta.gen){ ok = false; break; }
-      parts.push(d.s);
-    }
-    if (ok){ const str = parts.join(""); const json = meta.enc === "gz" ? await gunz(str) : str; Store.prevChunks = meta.n; return JSON.parse(json); }
+    const v = await loadSet(meta.k || "c", meta.n, meta.gen, meta.enc);
+    if (v){ Store.prevChunks = meta.n; Store.loadedPrev = false; return v; }
     await new Promise(r => setTimeout(r, 1500));
     const m2 = await serverGet(Store.base.doc("meta")); if (m2.exists) meta = m2.data();
+  }
+  // 最新の保存が読めないときは、ひとつ前の保存（バックアップとして残してある）を読む。少し古いが、マージすれば失うものはない
+  if (meta.prevK && meta.prevGen){
+    try { const v = await loadSet(meta.prevK, meta.prevN, meta.prevGen, meta.enc); if (v){ console.warn("latest cloud copy unreadable; loaded the previous one"); Store.loadedPrev = true; return v; } } catch(e){}
   }
   throw new Error("inconsistent");
 }
@@ -1222,7 +1237,12 @@ async function startCloud(base){
         if (!remote){
           Store.ready = true;
           if (Object.keys(S.notes || {}).length){ Store.prevChunks = Math.max(Store.prevChunks || 0, meta.n || 0); S.savedAt = Math.max(S.savedAt || 0, Date.now()); await remoteSave(); }
-          else Store.setStatus("err", "クラウドのデータが読めません（このブラウザには保存）");
+          else {
+            // この端末も空：何も保存しない（クラウドを空で上書きしない）。ほかの端末が直すのを待って、ときどき確かめる
+            Store.ready = false; Store.base = null;
+            Store.setStatus("err", "クラウドのデータが読めません（この端末からは保存しません）");
+            clearTimeout(Store.retryTimer); Store.retryTimer = setTimeout(() => startCloud(base), 60000);
+          }
         } else {
           const extra = absorbRemote(remote, meta);
           Store.ready = true; route(true);
@@ -1267,7 +1287,7 @@ async function pullRemote(){
     if (!m.exists || m.data().gen === Store.syncedGen) return;
     const meta = m.data();
     const remote = await remoteLoadOrBroken(meta);
-    if (!remote){ markDirty(); return; } // broken cloud copy: our next save replaces it
+    if (!remote){ if (Object.keys(S.notes || {}).length) markDirty(); return; } // broken cloud copy: our next save replaces it (never with an empty copy)
     const extra = absorbRemote(remote, meta);
     rerenderKeepScroll();
     toast("別の端末の変更を読み込みました");
@@ -2786,25 +2806,25 @@ loadLocalDB().then(v => {
 }).catch(e => { console.warn(e); StateDB.ready = true; }).finally(initCloud);
 if ("serviceWorker" in navigator && location.protocol === "https:") navigator.serviceWorker.register("service-worker.js").catch(() => {});
 </script>
-<script src="qbank.js?v=20261207g"></script>
-<script src="planner.js?v=20261207g"></script>
-<script src="ability.js?v=20261207g"></script>
-<script src="progress.js?v=20261207g"></script>
-<script src="hospital.js?v=20261207g"></script>
-<script src="arcade-core.js?v=20261207g"></script>
-<script src="arcade-art.js?v=20261207g"></script>
-<script src="yomi-core.js?v=20261207g"></script>
-<script src="yomi-art-data.js?v=20261207g"></script>
-<script src="yomi-art.js?v=20261207g"></script>
-<script src="arcade.js?v=20261207g"></script>
-<script src="yomi.js?v=20261207g"></script>
-<script src="pet-extra.js?v=20261207g"></script>
-<script src="stats-extra.js?v=20261207g"></script>
-<script src="flow.js?v=20261207g"></script>
-<script src="roadmap.js?v=20261207g"></script>
-<script src="ui-nav.js?v=20261207g"></script>
-<script src="ui-motion.js?v=20261207g"></script>
-<script src="ui-sidebar.js?v=20261207g"></script>
-<script src="ui-more.js?v=20261207g"></script>
+<script src="qbank.js?v=20261208a"></script>
+<script src="planner.js?v=20261208a"></script>
+<script src="ability.js?v=20261208a"></script>
+<script src="progress.js?v=20261208a"></script>
+<script src="hospital.js?v=20261208a"></script>
+<script src="arcade-core.js?v=20261208a"></script>
+<script src="arcade-art.js?v=20261208a"></script>
+<script src="yomi-core.js?v=20261208a"></script>
+<script src="yomi-art-data.js?v=20261208a"></script>
+<script src="yomi-art.js?v=20261208a"></script>
+<script src="arcade.js?v=20261208a"></script>
+<script src="yomi.js?v=20261208a"></script>
+<script src="pet-extra.js?v=20261208a"></script>
+<script src="stats-extra.js?v=20261208a"></script>
+<script src="flow.js?v=20261208a"></script>
+<script src="roadmap.js?v=20261208a"></script>
+<script src="ui-nav.js?v=20261208a"></script>
+<script src="ui-motion.js?v=20261208a"></script>
+<script src="ui-sidebar.js?v=20261208a"></script>
+<script src="ui-more.js?v=20261208a"></script>
 </body>
 </html>
