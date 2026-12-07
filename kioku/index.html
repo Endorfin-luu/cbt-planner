@@ -214,10 +214,10 @@ pre.preview{background:var(--surface2);border:1px solid var(--line);border-radiu
 </header>
 <main id="view"></main>
 <div class="tip" id="tip"></div>
-<script src="icons.js?v=20261208a"></script>
-<script src="souvenir-art.js?v=20261208a"></script>
-<script src="pixel.js?v=20261208a"></script>
-<script src="game.js?v=20261208a"></script>
+<script src="icons.js?v=20261208b"></script>
+<script src="souvenir-art.js?v=20261208b"></script>
+<script src="pixel.js?v=20261208b"></script>
+<script src="game.js?v=20261208b"></script>
 <script>
 "use strict";
 /* ============================================================
@@ -394,6 +394,7 @@ function addNote(type, fields, tags, did, extra){
   S.notes[note.id] = note; syncCards(note, did); return note;
 }
 function deleteNotes(nids){
+  allowShrink();
   const set = new Set(nids);
   for (const nid of set) { markDeleted(nid); delete S.notes[nid]; }
   for (const c of Object.values(S.cards)) if (set.has(c.nid)) { markDeleted(c.id); delete S.cards[c.id]; }
@@ -871,14 +872,34 @@ try { Store.deviceId = localStorage.getItem("kioku-device") || rid(); localStora
 const StateDB = {
   db: null, ready: false,
   open(){ return new Promise(res => { try { const r = indexedDB.open("kioku-state", 1); r.onupgradeneeded = () => r.result.createObjectStore("s"); r.onsuccess = () => res(r.result); r.onerror = () => res(null); r.onblocked = () => res(null); } catch(e){ res(null); } }); },
-  async get(){ const db = this.db; if (!db) return null; return new Promise(res => { try { const q = db.transaction("s").objectStore("s").get("main"); q.onsuccess = () => res(q.result || null); q.onerror = () => res(null); } catch(e){ res(null); } }); },
-  put(str){ const db = this.db; if (!db) return Promise.resolve(false); return new Promise(res => { try { const tx = db.transaction("s", "readwrite"); tx.objectStore("s").put(str, "main"); tx.oncomplete = () => res(true); tx.onerror = tx.onabort = () => res(false); } catch(e){ res(false); } }); }
+  async get(key = "main"){ const db = this.db; if (!db) return null; return new Promise(res => { try { const q = db.transaction("s").objectStore("s").get(key); q.onsuccess = () => res(q.result || null); q.onerror = () => res(null); } catch(e){ res(null); } }); },
+  put(str, key = "main"){ const db = this.db; if (!db) return Promise.resolve(false); return new Promise(res => { try { const tx = db.transaction("s", "readwrite"); tx.objectStore("s").put(str, key); tx.oncomplete = () => res(true); tx.onerror = tx.onabort = () => res(false); } catch(e){ res(false); } }); },
+  keys(){ const db = this.db; if (!db) return Promise.resolve([]); return new Promise(res => { try { const q = db.transaction("s").objectStore("s").getAllKeys(); q.onsuccess = () => res(q.result || []); q.onerror = () => res([]); } catch(e){ res([]); } }); },
+  del(key){ const db = this.db; if (!db) return Promise.resolve(); return new Promise(res => { try { const tx = db.transaction("s", "readwrite"); tx.objectStore("s").delete(key); tx.oncomplete = tx.onerror = tx.onabort = () => res(); } catch(e){ res(); } }); },
+  hadNotes: 0
 };
+/* ---------- データが急に減ったときの安全装置（2026-12-08） ----------
+   12/7 に PC の端末のデータが空になる事故があった。自分で消したとき（デッキ削除・ノート削除・全削除・置き換え復元）以外に
+   ノートの数が半分以下になる保存は、端末にもクラウドにも書かない。消すときは allowShrink() を呼ぶ。 */
+const noteCount = st => Object.keys((st && st.notes) || {}).length;
+function allowShrink(){ Store.allowShrinkUntil = Date.now() + 5 * 60000; }
+function shrinkBlocked(before, now){ return before >= 20 && now < before * 0.5 && !(Store.allowShrinkUntil > Date.now()); }
+function ymdLocal(ts){ const d = new Date(ts); return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`; }
+/** 端末の自動バックアップ：日ごとに丸ごとコピー（その日の分は30分おきに新しくする・直近3日分を残す） */
+async function dailyLocalBackup(str, n){
+  if (!n || Date.now() - (StateDB.lastBak || 0) < 30 * 60000) return;
+  StateDB.lastBak = Date.now();
+  const key = "bak-" + ymdLocal(Date.now());
+  const keys = (await StateDB.keys()).filter(k => String(k).startsWith("bak-")).sort();
+  await StateDB.put(str, key); if (!keys.includes(key)) keys.push(key);
+  for (const k of keys.slice(0, Math.max(0, keys.length - 3))) await StateDB.del(k);
+}
 function loadLocal(){ try { const s = localStorage.getItem(LS_KEY); const v = s ? JSON.parse(s) : null; Store.localOk = !!v; return v; } catch(e){ Store.localOk = false; return null; } }
 /** Read the IndexedDB copy (after the sync start). Returns the parsed state or null. */
 async function loadLocalDB(){
   StateDB.db = await StateDB.open();
   let v = null; try { const s = await StateDB.get(); v = s ? JSON.parse(s) : null; } catch(e){ v = null; }
+  StateDB.hadNotes = noteCount(v);
   StateDB.ready = true;
   return v;
 }
@@ -888,6 +909,12 @@ function lostLocal(){ // 保存できなかった：同期済みの印を消し�
 }
 function saveLocal(){
   if (!StateDB.ready) return; // まだ端末のコピーを読み込み中：起動直後の空データで上書きしない
+  const n = noteCount(S);
+  if (shrinkBlocked(StateDB.hadNotes, n)){
+    console.warn("saveLocal: notes dropped from", StateDB.hadNotes, "to", n, "- not saved");
+    Store.setStatus("err", `データが急に減ったので保存を止めました（ノート ${StateDB.hadNotes} → ${n}）。設定 → 自動バックアップから戻せます`);
+    return;
+  }
   let str; try { str = JSON.stringify(S); } catch(e){ lostLocal(); return; }
   if (!StateDB.db){ // IndexedDB が使えないブラウザ：従来どおり localStorage
     try { localStorage.setItem(LS_KEY, str); Store.localOk = true; }
@@ -897,6 +924,8 @@ function saveLocal(){
   Store.localOk = true;
   StateDB.put(str).then(ok => {
     if (!ok){ lostLocal(); return; }
+    StateDB.hadNotes = n;
+    dailyLocalBackup(str, n).catch(() => {});
     try { if (localStorage.getItem(LS_KEY) !== null) localStorage.removeItem(LS_KEY); } catch(e){}
   });
 }
@@ -1055,6 +1084,9 @@ function absorbRemote(remote, meta){
   remote = migrate(remote);
   const merged = mergeKioku(S, remote);
   const localExtra = contentKey(merged) !== contentKey(remote);
+  // 別の端末で消したもの（削除の印つき）でノートが減ったのは正しい減り方：安全装置で止めない
+  const lost = Object.keys(S.notes || {}).filter(id => !merged.notes[id]);
+  if (lost.length && lost.every(id => merged.del && merged.del[id])) allowShrink();
   S = merged;
   if (localExtra) S.savedAt = Date.now();                 // newer than the cloud copy -> others will load it
   else { S.savedAt = meta.savedAt; Store.lastRemote = meta.savedAt; }
@@ -1114,27 +1146,40 @@ async function remoteSave(){
     // 名前が保存ごとに違えば、遅れて届いた古い書き込みは別の名前に入るだけで害がない。
     // ひとつ前の保存のチャンクは消さずに残す（バックアップ）。その前のものをここで消す。
     const cur = Store.curMeta;
+    const nNotes = noteCount(S);
+    // クラウドの安全装置：自分で消したとき以外に、ノートが半分以下になる保存はしない
+    const cloudNotes = cur ? (cur.notes != null ? cur.notes : (cur.n >= 4 ? 1000 : 0)) : 0;
+    if (shrinkBlocked(cloudNotes, nNotes)) throw Object.assign(new Error("shrink"), { code: "shrink", from: cloudNotes, to: nNotes });
     const k = gen + "_";
-    const metaDoc = { v: 2, k, n: parts.length, enc, gen, savedAt, dev: Store.deviceId,
-      prevK: cur ? (cur.k || "c") : null, prevN: cur ? cur.n : 0, prevGen: cur ? cur.gen : null };
-    const drop = cur && cur.prevK && cur.prevK !== k ? { k: cur.prevK, n: cur.prevN || 0 } : null;
-    if (Store.base.batch && data.length < 8000000 && parts.length + (drop ? drop.n : 0) < 480){
+    // 残すチャンクの組：最新（今回）・ひとつ前（prev）・1日1回のバックアップ（bak）。それ以外を消す
+    let bak = cur && cur.bakK ? { k: cur.bakK, n: cur.bakN || 0, gen: cur.bakGen, day: cur.bakDay } : null;
+    const oldPrev = cur && cur.prevK ? { k: cur.prevK, n: cur.prevN || 0, gen: cur.prevGen } : null;
+    const drops = [], today0 = ymdLocal(Date.now());
+    if (oldPrev && oldPrev.k !== k){
+      if (!bak || bak.day !== today0){ if (bak && bak.k !== k) drops.push(bak); bak = { ...oldPrev, day: today0 }; }
+      else drops.push(oldPrev);
+    }
+    const metaDoc = { v: 2, k, n: parts.length, enc, gen, savedAt, dev: Store.deviceId, notes: nNotes,
+      prevK: cur ? (cur.k || "c") : null, prevN: cur ? cur.n : 0, prevGen: cur ? cur.gen : null,
+      bakK: bak ? bak.k : null, bakN: bak ? bak.n : 0, bakGen: bak ? bak.gen : null, bakDay: bak ? bak.day : null };
+    const nDrop = drops.reduce((a, d) => a + d.n, 0);
+    if (Store.base.batch && data.length < 8000000 && parts.length + nDrop < 480){
       const b = Store.base.batch();
       for (let i=0;i<parts.length;i++) b.set(Store.base.doc(k + i), { gen, i, s: parts[i] });
       b.set(Store.base.doc("meta"), metaDoc);
-      if (drop) for (let i=0;i<drop.n;i++) b.delete(Store.base.doc(drop.k + i));
+      for (const d of drops) for (let i=0;i<d.n;i++) b.delete(Store.base.doc(d.k + i));
       await b.commit();
     } else {
       for (let i=0;i<parts.length;i++) await Store.base.doc(k + i).set({ gen, i, s: parts[i] });
       await Store.base.doc("meta").set(metaDoc);
-      if (drop) for (let i=0;i<drop.n;i++) { try { await Store.base.doc(drop.k + i).delete(); } catch(e){} }
+      for (const d of drops) for (let i=0;i<d.n;i++) { try { await Store.base.doc(d.k + i).delete(); } catch(e){} }
     }
     setSyncedGen(gen); Store.prevChunks = parts.length; Store.curMeta = metaDoc; Store.cloudBroken = false;
     Store.lastRemote = savedAt;
     Store.setStatus("ok", "クラウドに保存済み");
   } catch(e){
     console.warn("save failed", e);
-    Store.setStatus("err", e && e.code === "quota_exceeded" ? "保存容量の上限に達しました" : "クラウド保存に失敗（このブラウザには保存済み）");
+    Store.setStatus("err", e && e.code === "shrink" ? `データが急に減ったのでクラウドに保存しませんでした（ノート ${e.from} → ${e.to}）。設定 → 自動バックアップから戻せます` : e && e.code === "quota_exceeded" ? "保存容量の上限に達しました" : "クラウド保存に失敗（このブラウザには保存済み）");
     if (e && (e.code === "unavailable" || e.code === "resource_exhausted")) setTimeout(remoteSave, 8000 + Math.random()*4000);
   } finally {
     Store.saving = false;
@@ -1162,8 +1207,9 @@ async function remoteLoad(meta){
     const m2 = await serverGet(Store.base.doc("meta")); if (m2.exists) meta = m2.data();
   }
   // 最新の保存が読めないときは、ひとつ前の保存（バックアップとして残してある）を読む。少し古いが、マージすれば失うものはない
-  if (meta.prevK && meta.prevGen){
-    try { const v = await loadSet(meta.prevK, meta.prevN, meta.prevGen, meta.enc); if (v){ console.warn("latest cloud copy unreadable; loaded the previous one"); Store.loadedPrev = true; return v; } } catch(e){}
+  for (const [kk, nn, gg] of [[meta.prevK, meta.prevN, meta.prevGen], [meta.bakK, meta.bakN, meta.bakGen]]){
+    if (!kk || !gg) continue;
+    try { const v = await loadSet(kk, nn, gg, meta.enc); if (v){ console.warn("latest cloud copy unreadable; loaded an older one", kk); Store.loadedPrev = true; return v; } } catch(e){}
   }
   throw new Error("inconsistent");
 }
@@ -1190,7 +1236,8 @@ function firestore(){
   try {
     const app = firebase.apps.length ? firebase.app() : firebase.initializeApp(FIREBASE_CONFIG);
     FS = app.firestore();
-    FS.enablePersistence({ synchronizeTabs: true }).catch(() => {});
+    // オフライン保存（enablePersistence）は使わない：電波のない端末に残った書き込みが、何日もたってアプリを開いたときに
+    // 届いてクラウドを壊した（12/7）。端末のデータは Kioku 自身が IndexedDB に持っているので、Firestore のキャッシュは不要
   } catch(e){ FS = null; }
   return FS;
 }
@@ -1562,6 +1609,7 @@ async function deleteDeck(d){
   const ids = subtreeIds(d.id); const cards = Object.values(S.cards).filter(c => ids.has(c.did));
   const ok = await confirmDlg(`「${d.name}」${ids.size > 1 ? "とサブデッキ" : ""}を削除します。含まれるカード ${cards.length} 枚も削除されます。`, "削除", true);
   if (!ok) return;
+  allowShrink();
   const nids = new Set(cards.map(c => c.nid));
   for (const c of cards) { markDeleted(c.id); delete S.cards[c.id]; }
   for (const nid of nids) if (!cardsOfNote(nid).length) { markDeleted(nid); delete S.notes[nid]; }
@@ -2423,7 +2471,7 @@ function viewSettings(main){
   const syncText = Store.base && Store.ready ? "クラウドに自動保存しています。同じアカウントでこのページを開けば、別の端末でも続きから学習できます。" + (Media.assets ? "画像もクラウドに保存されます。" : "画像はこのブラウザに保存されます。") : "いまはこのブラウザの中だけに保存しています。クラウドにつながると自動で保存され、端末間で同期されます。念のため定期的にバックアップを書き出してください。";
   main.append(h("h1", {}, "設定"),
     h("div", { class: "panel" }, h("h3", {}, "保存と同期"), h("p", { class: "small" }, syncText),
-      h("div", { class: "row" }, h("button", { class: "btn", onclick: exportBackup }, "バックアップを書き出す（JSON）"), h("button", { class: "btn", onclick: importBackup }, "バックアップから復元"), Store.base ? h("button", { class: "btn", onclick: () => { remoteSave(); } }, "今すぐ同期") : null)),
+      h("div", { class: "row" }, h("button", { class: "btn", onclick: exportBackup }, "バックアップを書き出す（JSON）"), h("button", { class: "btn", onclick: importBackup }, "バックアップから復元"), h("button", { class: "btn", onclick: autoBackupDialog }, "自動バックアップから戻す"), Store.base ? h("button", { class: "btn", onclick: () => { remoteSave(); } }, "今すぐ同期") : null)),
     h("div", { class: "panel", style: "margin-top:14px" }, h("h3", {}, "取り込み"),
       h("p", { class: "small" }, "Excel・スプレッドシート・他のアプリから書き出した CSV / TSV（1列目＝表面、2列目＝裏面、3列目＝タグ）を取り込めます。Anki からは「ノートをプレーンテキストで書き出す」で作ったファイルがそのまま使えます。"),
       h("div", { class: "row" }, h("button", { class: "btn primary", onclick: importApkgDialog }, "Ankiデッキ（.apkg / .colpkg）を取り込む"), h("button", { class: "btn", onclick: importCSV }, "CSV / テキストを取り込む")),
@@ -2446,6 +2494,31 @@ async function offerFile(filename, text, mime){
   const ta = h("textarea", { style: "width:100%;height:220px;font-family:monospace;font-size:.78rem", readonly: true }); ta.value = text;
   modal({ title: "書き出し", wide: true, body: h("div", {}, h("p", { class: "small" }, `この画面ではファイルを直接保存できないため、内容をコピーしてテキストファイル（${filename}）として保存してください。`), ta),
     buttons: [{ label: "コピー", primary: true, onClick: async () => { try { await navigator.clipboard.writeText(text); toast("コピーしました"); } catch(e){ ta.select(); toast("選択しました。Ctrl+C でコピーしてください"); } return false; } }, { label: "閉じる", value: null }] });
+}
+/** 自動バックアップ（端末に1日1回・3日分、クラウドにひとつ前の保存と1日1回の保存）から、今のデータに足す（マージなので何も消えない） */
+async function autoBackupDialog(){
+  const list = [];
+  for (const key of (await StateDB.keys()).filter(k => String(k).startsWith("bak-")).sort().reverse()) list.push({ label: "この端末 " + key.slice(4), load: async () => JSON.parse(await StateDB.get(key)) });
+  let meta = null; try { if (Store.base) { const m = await serverGet(Store.base.doc("meta")); meta = m.exists ? m.data() : null; } } catch(e){}
+  if (meta && meta.prevK && meta.prevGen) list.push({ label: "クラウド ひとつ前の保存", load: () => loadSet(meta.prevK, meta.prevN, meta.prevGen, meta.enc) });
+  if (meta && meta.bakK && meta.bakGen) list.push({ label: "クラウド " + (meta.bakDay || "") + " の保存", load: () => loadSet(meta.bakK, meta.bakN, meta.bakGen, meta.enc) });
+  if (!list.length){ toast("自動バックアップはまだありません"); return; }
+  const sel = h("select", { style: "width:100%" }, list.map((x, i) => h("option", { value: String(i) }, x.label)));
+  const info = h("p", { class: "small muted" }, "選ぶと中身を確認します");
+  let loaded = null;
+  const check = async () => { info.textContent = "読み込み中…"; loaded = null; try { loaded = await list[+sel.value].load(); } catch(e){} info.textContent = loaded ? `ノート ${noteCount(loaded)}・カード ${Object.keys(loaded.cards || {}).length}・復習ログ ${(loaded.revlog || []).length} 件（${fmtDateTime(loaded.savedAt || 0)} の保存）` : "読めませんでした"; };
+  sel.addEventListener("change", check); check();
+  const ok = await modal({ title: "自動バックアップから戻す", body: h("div", {}, h("p", { class: "small" }, "選んだバックアップを今のデータに足します（マージ）。今のデータは消えません。バックアップの中にあるものは、あとで消したものも戻ります。"), sel, info),
+    buttons: [{ label: "キャンセル", value: false }, { label: "足す", primary: true, value: true }] });
+  if (!ok) return;
+  if (!loaded) await check();
+  if (!loaded){ toast("バックアップを読めませんでした"); return; }
+  // 戻すと決めたものは、あとで消していても戻す（削除の印を外す）。全削除のあとでも戻せるように
+  const bk = migrate(loaded);
+  if (S.del) for (const kind of ["cards", "notes", "decks"]) for (const id of Object.keys(bk[kind] || {})) delete S.del[id];
+  for (const id of Object.keys(bk.del || {})) if (S.notes[id] || S.cards[id] || S.decks[id]) delete bk.del[id];
+  S = mergeKioku(S, bk); S.savedAt = Date.now(); rollover(); markDirty(); route(true);
+  toast(`戻しました（ノート ${noteCount(S)}）`);
 }
 async function exportBackup(){
   const data = JSON.parse(JSON.stringify(S)); const names = Object.keys(S.media || {});
@@ -2471,6 +2544,7 @@ async function importBackup(){
   if (!mode) return;
   const mediaData = data.mediaData || {}; delete data.mediaData;
   if (mode === "replace"){
+    allowShrink();
     // Everything that is not in the backup counts as deleted, so other devices' copies don't bring it back.
     const keepDel = { ...(S.del || {}), ...(data.del || {}) }, now = Date.now();
     for (const kind of ["cards", "notes", "decks"]) for (const id of Object.keys(S[kind])) if (!(data[kind] || {})[id]) keepDel[id] = now;
@@ -2777,7 +2851,12 @@ function exportCSV(did){
 }
 async function resetAll(){
   if (!await confirmDlg("すべてのデッキ・カード・学習履歴を削除します。元に戻せません。先にバックアップを書き出すことをおすすめします。", "すべて削除", true)) return;
-  const conf = S.conf; S = defaultState(); S.conf.theme = conf.theme; rollover(); markDirty(); go("decks"); toast("削除しました");
+  // 消したものに削除の印を付ける（付けないと、クラウドや別の端末とマージしたときに全部戻ってきてしまう）
+  allowShrink();
+  const now = Date.now(), del = { ...(S.del || {}) };
+  for (const kind of ["cards", "notes", "decks"]) for (const id of Object.keys(S[kind] || {})) del[id] = now;
+  for (const r of S.revlog || []) del["r" + r.id + r.cid] = now;
+  const conf = S.conf; S = defaultState(); S.del = del; S.conf.theme = conf.theme; rollover(); markDirty(); go("decks"); toast("削除しました");
 }
 function addSamples(){
   const did = ensureDeck("サンプル");
@@ -2795,36 +2874,40 @@ function addSamples(){
 /* ============================================================
    起動
    ============================================================ */
-S = migrate(loadLocal() || defaultState());
+const bootLocal = loadLocal();
+S = migrate(bootLocal || defaultState());
+// 起動時に localStorage に何もなかった（今は IndexedDB に保存している）なら、起動中に何かが markDirty して savedAt が
+// 新しくなっていても、IndexedDB のコピーを必ず使う（空の起動データのほうが「新しい」と判定されるのを防ぐ）
+Store.bootEmpty = noteCount(bootLocal) === 0;
 rollover(); applyTheme();
 if (window.matchMedia) matchMedia("(prefers-color-scheme: dark)").addEventListener?.("change", applyTheme);
 route(true);
 loadLocalDB().then(v => {
   // Use the IndexedDB copy if it is newer than what localStorage had (always, once the data outgrew localStorage).
-  if (v && (v.savedAt || 0) >= (S.savedAt || 0) && Object.keys(v.notes || {}).length){ S = migrate(v); Store.localOk = true; rollover(); route(true); }
+  if (v && noteCount(v) && (Store.bootEmpty || (v.savedAt || 0) >= (S.savedAt || 0))){ S = migrate(v); Store.localOk = true; rollover(); route(true); }
   else if (StateDB.db && Store.localOk) saveLocal(); // move an old localStorage copy into IndexedDB
 }).catch(e => { console.warn(e); StateDB.ready = true; }).finally(initCloud);
 if ("serviceWorker" in navigator && location.protocol === "https:") navigator.serviceWorker.register("service-worker.js").catch(() => {});
 </script>
-<script src="qbank.js?v=20261208a"></script>
-<script src="planner.js?v=20261208a"></script>
-<script src="ability.js?v=20261208a"></script>
-<script src="progress.js?v=20261208a"></script>
-<script src="hospital.js?v=20261208a"></script>
-<script src="arcade-core.js?v=20261208a"></script>
-<script src="arcade-art.js?v=20261208a"></script>
-<script src="yomi-core.js?v=20261208a"></script>
-<script src="yomi-art-data.js?v=20261208a"></script>
-<script src="yomi-art.js?v=20261208a"></script>
-<script src="arcade.js?v=20261208a"></script>
-<script src="yomi.js?v=20261208a"></script>
-<script src="pet-extra.js?v=20261208a"></script>
-<script src="stats-extra.js?v=20261208a"></script>
-<script src="flow.js?v=20261208a"></script>
-<script src="roadmap.js?v=20261208a"></script>
-<script src="ui-nav.js?v=20261208a"></script>
-<script src="ui-motion.js?v=20261208a"></script>
-<script src="ui-sidebar.js?v=20261208a"></script>
-<script src="ui-more.js?v=20261208a"></script>
+<script src="qbank.js?v=20261208b"></script>
+<script src="planner.js?v=20261208b"></script>
+<script src="ability.js?v=20261208b"></script>
+<script src="progress.js?v=20261208b"></script>
+<script src="hospital.js?v=20261208b"></script>
+<script src="arcade-core.js?v=20261208b"></script>
+<script src="arcade-art.js?v=20261208b"></script>
+<script src="yomi-core.js?v=20261208b"></script>
+<script src="yomi-art-data.js?v=20261208b"></script>
+<script src="yomi-art.js?v=20261208b"></script>
+<script src="arcade.js?v=20261208b"></script>
+<script src="yomi.js?v=20261208b"></script>
+<script src="pet-extra.js?v=20261208b"></script>
+<script src="stats-extra.js?v=20261208b"></script>
+<script src="flow.js?v=20261208b"></script>
+<script src="roadmap.js?v=20261208b"></script>
+<script src="ui-nav.js?v=20261208b"></script>
+<script src="ui-motion.js?v=20261208b"></script>
+<script src="ui-sidebar.js?v=20261208b"></script>
+<script src="ui-more.js?v=20261208b"></script>
 </body>
 </html>
