@@ -147,7 +147,7 @@ function extra(main){
     }
     const ids = worst.map(([cid]) => cid).filter(id => S.cards[id] && S.cards[id].queue !== -1);
     main.append(...sec("苦手カード TOP10", "「もう一度」を押した回数が多いカード。タップで閲覧に飛びます。"), h("div", { class: "panel" }, list,
-      window.Flow ? h("div", { class: "row", style: "margin-top:10px" }, h("div", { class: "spacer" }), h("button", { class: "btn primary sm", onclick: () => Flow.startOnly(ids, "苦手TOP10") }, `🔁 この${ids.length}枚を解き直す`)) : null));
+      window.Flow ? h("div", { class: "row", style: "margin-top:10px" }, h("div", { class: "spacer" }), h("button", { class: "btn primary sm", onclick: () => Flow.startOnly(ids, "苦手TOP10") }, ICO("repeat", 15), ` この${ids.length}枚を解き直す`)) : null));
   }
 }
 })();

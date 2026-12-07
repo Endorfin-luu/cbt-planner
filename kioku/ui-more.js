@@ -25,7 +25,7 @@ const css = [];
 const fixed = (el, x, y) => { el.style.left = x + "px"; el.style.top = y + "px"; };
 
 /* ================= 07 ファイルドロップ ================= */
-const cover = h("div", { class: "fdrop" }, h("div", { class: "fdrop-box" }, h("div", { class: "fdrop-ic" }, "📥"), h("b", {}, "ここに離して取り込む"), h("small", {}, "Anki（.apkg / .colpkg）・CSV / TSV / テキスト・Kioku のバックアップ（.json）")));
+const cover = h("div", { class: "fdrop" }, h("div", { class: "fdrop-box" }, h("div", { class: "fdrop-ic" }, ICO("inbox", 54)), h("b", {}, "ここに離して取り込む"), h("small", {}, "Anki（.apkg / .colpkg）・CSV / TSV / テキスト・Kioku のバックアップ（.json）")));
 document.body.append(cover);
 let dragDepth = 0;
 const hasFiles = e => [...(e.dataTransfer?.types || [])].includes("Files");
@@ -100,7 +100,7 @@ document.addEventListener("pointerdown", e => {
   dragAfter(e, {
     onStart: ev => {
       timer = setInterval(() => { if (sv && lastEv){ window.scrollBy(0, sv); hit(lastEv); } }, 16); // 10 自動スクロール
-      g = startGhost(ev, "📁 " + esc(leafName(d.name)));
+      g = startGhost(ev, ICO("folder", 15).outerHTML + " " + esc(leafName(d.name)));
       tr.classList.add("dg-src");
       top = h("div", { class: "dg-top" }, "ここに離すと、いちばん上の階層へ"); document.body.append(top);
       requestAnimationFrame(() => top.classList.add("on"));
@@ -183,13 +183,13 @@ document.addEventListener("pointerdown", e => {
   dragAfter(e, {
     onStart: ev => {
       const first = S.cards[tr.dataset.cid], note = first && S.notes[first.nid];
-      g = startGhost(ev, "🃏 " + esc(note ? sortField(note).slice(0, 26) : "カード"), n); if (n > 1) g.classList.add("stack");
+      g = startGhost(ev, ICO("cards", 15).outerHTML + " " + esc(note ? sortField(note).slice(0, 26) : "カード"), n); if (n > 1) g.classList.add("stack");
       document.querySelectorAll(".btable tr.rsel, .btable tr[data-cid]").forEach(r => { if (browseState.sel.has(r.dataset.cid)) r.classList.add("dg-src"); });
       tray = h("div", { class: "dz-tray" },
-        h("div", { class: "dz", "data-act": "deck" }, "📁", h("b", {}, "デッキへ移す")),
-        h("div", { class: "dz", "data-act": "susp" }, "⏸", h("b", {}, "一時停止／再開")),
-        h("div", { class: "dz", "data-act": "flag" }, "🚩", h("b", {}, "フラグ（赤）")),
-        h("div", { class: "dz danger", "data-act": "del" }, "🗑", h("b", {}, "削除")));
+        h("div", { class: "dz", "data-act": "deck" }, ICO("folder", 24), h("b", {}, "デッキへ移す")),
+        h("div", { class: "dz", "data-act": "susp" }, ICO("pause", 24), h("b", {}, "一時停止／再開")),
+        h("div", { class: "dz", "data-act": "flag" }, ICO("flag", 24), h("b", {}, "フラグ（赤）")),
+        h("div", { class: "dz danger", "data-act": "del" }, ICO("trash", 24), h("b", {}, "削除")));
       document.body.append(tray); requestAnimationFrame(() => tray.classList.add("on"));
     },
     onMove: ev => {
@@ -220,7 +220,7 @@ css.push(`
 .rs-band{position:absolute;z-index:5;border:1.5px solid var(--accent);background:color-mix(in srgb,var(--accent) 14%,transparent);border-radius:4px;pointer-events:none}
 .dz-tray{position:fixed;left:50%;bottom:18px;z-index:240;display:flex;gap:10px;transform:translate(-50%,120px);transition:transform .22s cubic-bezier(.3,1.4,.5,1)}
 .dz-tray.on{transform:translate(-50%,0)}
-.dz{display:flex;flex-direction:column;align-items:center;gap:2px;min-width:96px;padding:12px 14px;border-radius:14px;border:2px dashed var(--line);background:var(--surface);box-shadow:0 8px 20px rgba(0,0,0,.15);font-size:1.4rem;transition:transform .12s,background .12s,border-color .12s}
+.dz{display:flex;flex-direction:column;align-items:center;gap:4px;min-width:96px;padding:12px 14px;border-radius:14px;border:2px dashed var(--line);background:var(--surface);box-shadow:0 8px 20px rgba(0,0,0,.15);color:var(--ink2);transition:transform .12s,background .12s,border-color .12s}
 .dz b{font-size:.75rem}
 .dz.hot{transform:scale(1.08);border-color:var(--accent);background:color-mix(in srgb,var(--accent) 14%,var(--surface))}
 .dz.danger.hot{border-color:var(--again);background:color-mix(in srgb,var(--again) 16%,var(--surface))}
@@ -274,7 +274,7 @@ if (window.Flow){
         for (const o of items){
           const pin = pinned.has(o.sub);
           const card = h("div", { class: "kb-card" + ((st === "todo" || st === "kj") && !pin ? " mv" : "") + (pin ? " pin" : ""), "data-sub": o.sub, title: pin ? "実習中か期限つきの重点なので、いちばん上に固定" : "" },
-            h("b", {}, pin ? "📌 " : "", o.sub), h("div", { class: "kb-bar" }, h("i", { style: `width:${o.tot ? o.started / o.tot * 100 : 0}%` })),
+            h("b", {}, pin ? ICO("pin", 13) : "", " ", o.sub), h("div", { class: "kb-bar" }, h("i", { style: `width:${o.tot ? o.started / o.tot * 100 : 0}%` })),
             h("small", {}, `記述 ${o.started}/${o.tot}` + (o.ch ? `・QB ${o.qbDone}/${o.qbTot}` : "")));
           box.append(card);
         }
@@ -344,7 +344,7 @@ if (window.Flow){
       });
     });
     draw();
-    modal({ title: "🗂 科の順番ボード", wide: true, body, buttons: [{ label: "順番をリセット", onClick: () => { const s = pl().settings; delete s.subOrder; markDirty(); draw(); return false; } }, { label: "閉じる", primary: true, value: true }] }).then(() => { if (currentView === "today") route(true); });
+    modal({ title: "科の順番ボード", wide: true, body, buttons: [{ label: "順番をリセット", onClick: () => { const s = pl().settings; delete s.subOrder; markDirty(); draw(); return false; } }, { label: "閉じる", primary: true, value: true }] }).then(() => { if (currentView === "today") route(true); });
   };
 }
 css.push(`
@@ -445,25 +445,25 @@ css.push(`
 function radial(x, y){
   document.querySelectorAll(".radial").forEach(r => r.remove());
   const acts = [
-    ["🤚", "なでる", () => { const v = Game._home; if (v && v.cv) v.cv.click(); }],
-    ["🍪", "おやつ", () => { const b = [...document.querySelectorAll(".gbtns button")].find(x => x.textContent.includes("おやつ")); b && b.click(); }],
-    ["🧭", "おでかけ", () => Game.openTrip && Game.openTrip()],
-    ["🏆", "やりこみ", () => Game.yarikomi && Game.yarikomi()],
-    ["🛒", "ショップ", () => { const b = [...document.querySelectorAll(".gbtns button")].find(x => x.textContent.includes("ショップ")); b && b.click(); }],
-    ["⭐", "じっせき", () => { const b = [...document.querySelectorAll(".gbtns button")].find(x => x.textContent.includes("じっせき")); b && b.click(); }]
+    ["hand", "なでる", () => { const v = Game._home; if (v && v.cv) v.cv.click(); }],
+    ["cookie", "おやつ", () => { const b = [...document.querySelectorAll(".gbtns button")].find(x => x.textContent.includes("おやつ")); b && b.click(); }],
+    ["compass", "おでかけ", () => Game.openTrip && Game.openTrip()],
+    ["trophy", "やりこみ", () => Game.yarikomi && Game.yarikomi()],
+    ["shop", "ショップ", () => { const b = [...document.querySelectorAll(".gbtns button")].find(x => x.textContent.includes("ショップ")); b && b.click(); }],
+    ["star", "じっせき", () => { const b = [...document.querySelectorAll(".gbtns button")].find(x => x.textContent.includes("じっせき")); b && b.click(); }]
   ];
   const R = 74, wrap = h("div", { class: "radial", style: `left:${x}px;top:${y}px` });
   const close = () => { wrap.classList.remove("on"); setTimeout(() => wrap.remove(), 180); document.removeEventListener("pointerdown", off, true); };
   const off = e => { if (!wrap.contains(e.target)) close(); };
   acts.forEach(([ic, nm, run], i) => {
     const a = -Math.PI / 2 + i * 2 * Math.PI / acts.length;
-    wrap.append(h("button", { class: "rd-btn", style: `--x:${Math.cos(a) * R}px;--y:${Math.sin(a) * R}px;--i:${i}`, title: nm, onclick: () => { close(); run(); } }, h("span", {}, ic), h("small", {}, nm)));
+    wrap.append(h("button", { class: "rd-btn", style: `--x:${Math.cos(a) * R}px;--y:${Math.sin(a) * R}px;--i:${i}`, title: nm, onclick: () => { close(); run(); } }, ICO(ic, 20), h("small", {}, nm)));
   });
   wrap.append(h("div", { class: "rd-hub" }));
   document.body.append(wrap); requestAnimationFrame(() => wrap.classList.add("on"));
   setTimeout(() => document.addEventListener("pointerdown", off, true), 0);
 }
-document.addEventListener("contextmenu", e => { const sc = e.target.closest(".gscene"); if (!sc || currentView !== "decks") return; e.preventDefault(); radial(e.clientX, e.clientY); });
+document.addEventListener("contextmenu", e => { const sc = e.target.closest(".gscene"); if (!sc || (currentView !== "decks" && currentView !== "pet")) return; e.preventDefault(); radial(e.clientX, e.clientY); });
 let lp = null;
 document.addEventListener("pointerdown", e => { const sc = e.target.closest(".gscene"); if (!sc || e.pointerType === "mouse") return; const x = e.clientX, y = e.clientY; lp = setTimeout(() => { lp = null; radial(x, y); }, 520); });
 ["pointerup", "pointercancel", "pointermove"].forEach(t => document.addEventListener(t, e => { if (lp && (t !== "pointermove" || Math.abs(e.movementX) + Math.abs(e.movementY) > 6)){ clearTimeout(lp); lp = null; } }));

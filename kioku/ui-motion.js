@@ -29,11 +29,11 @@ function actions(){
   const out = [];
   try {
     const nd = (window.Flow && Flow.nextDeck()) || (() => { try { const X = plCtx(); const FS = plFocusStat(X); return FS && !FS.over && FS.left && FS.next; } catch(e){ return null; } })() || (typeof plCardDeck === "function" ? plCardDeck() : null);
-    if (nd) out.push(["▶", "学習を始める", () => { routeParams.did = nd.id; go("study"); }]);
-    if (window.Flow){ const n = Flow.weakCards(null).length; if (n) out.push(["🔁", `苦手${n}枚を解き直す`, () => Flow.startWeak(null)]); }
-    if (window.Flow && Flow.activeRot()) out.push(["✏️", "症例メモ", () => Flow.memo()]);
-    out.push(["📝", "QBを記録", () => go("drill")]);
-    if (window.Flow) out.push(["📮", "今週のレポート", () => Flow.report()]);
+    if (nd) out.push(["play", "学習を始める", () => { routeParams.did = nd.id; go("study"); }]);
+    if (window.Flow){ const n = Flow.weakCards(null).length; if (n) out.push(["repeat", `苦手${n}枚を解き直す`, () => Flow.startWeak(null)]); }
+    if (window.Flow && Flow.activeRot()) out.push(["memo", "症例メモ", () => Flow.memo()]);
+    out.push(["pen", "QBを記録", () => go("drill")]);
+    if (window.Flow) out.push(["mail", "今週のレポート", () => Flow.report()]);
   } catch(e){ console.warn(e); }
   return out;
 }
@@ -41,7 +41,7 @@ function openDial(on){
   dial.classList.toggle("on", on); fab.setAttribute("aria-expanded", String(on));
   if (on){
     list.innerHTML = "";
-    actions().forEach(([ic, label, run], i) => list.append(h("button", { class: "sd-item", style: `--i:${i}`, onclick: () => { openDial(false); run(); } }, h("span", { class: "sd-lb" }, label), h("span", { class: "sd-ic" }, ic))));
+    actions().forEach(([ic, label, run], i) => list.append(h("button", { class: "sd-item", style: `--i:${i}`, onclick: () => { openDial(false); run(); } }, h("span", { class: "sd-lb" }, label), h("span", { class: "sd-ic" }, ICO(ic, 20)))));
   }
 }
 fab.addEventListener("click", () => openDial(!dial.classList.contains("on")));
@@ -89,7 +89,26 @@ document.addEventListener("pointerdown", e => {
 });
 
 /* ---------- 今日タブの並べ替え ---------- */
-const keyOf = panel => { const t = (panel.querySelector("h2")?.textContent || "").trim(); return t.replace(/[0-9０-９\/：:].*$/, "").trim().slice(0, 8) || null; };
+const keyOf = panel => {
+  if (panel.classList.contains("pl-focus")) return "期限つきの重点";
+  const t = (panel.querySelector("h2")?.textContent || "").trim();
+  return t.replace(/[0-9０-９\/：:].*$/, "").trim().slice(0, 8) || null;
+};
+// 今日タブで最初から畳んでおく欄（毎日見なくてよいもの）。見出しの右の ∨ で開け閉めでき、端末ごとに覚える
+const FOLD_DEFAULT = ["今週のひとこと目", "がんばりの記録", "全体の進み具合", "次の目標", "今日なにやる？", "連続記録"];
+function addFolds(stack){
+  const F = S.conf.todayFold || (S.conf.todayFold = Object.fromEntries(FOLD_DEFAULT.map(k => [k, true])));
+  for (const p of [...stack.children].filter(el => el.classList.contains("panel") && keyOf(el))){
+    const k = keyOf(p), h2 = p.querySelector("h2"); if (!h2) continue;
+    const head = [...p.children].find(c => c === h2 || c.contains(h2)); if (!head) continue;
+    head.classList.add("fold-hd");
+    const btn = h("button", { class: "fold-btn", "aria-label": "開く／畳む", title: "開く／畳む", onclick: e => { e.stopPropagation(); F[k] = !F[k]; p.classList.toggle("folded", !!F[k]); markDirty(); } }, ICO("chevD", 18));
+    if (head === h2){ const wrap = h("div", { class: "row fold-hd" }); h2.replaceWith(wrap); wrap.append(h2, h("div", { class: "spacer" }), btn); }
+    else head.append(btn);
+    p.classList.toggle("folded", !!F[k]);
+    h2.style.cursor = "pointer"; h2.addEventListener("click", () => btn.click());
+  }
+}
 let sorting = false;
 function applyOrder(main){
   const order = S.conf.todayOrder || [];
@@ -106,15 +125,16 @@ function applyOrder(main){
 }
 function enableSort(main){
   const { stack } = applyOrder(main);
+  if (!sorting) addFolds(stack);
   const head = main.querySelector(".pl-hero") || main.firstElementChild;
-  const btn = h("button", { class: "btn sm sort-btn" + (sorting ? " primary" : ""), onclick: () => { sorting = !sorting; route(true); } }, sorting ? "並べ替えを終わる" : "↕ 並べ替え");
+  const btn = h("button", { class: "btn sm sort-btn" + (sorting ? " primary" : ""), onclick: () => { sorting = !sorting; route(true); } }, sorting ? ICO("check", 15) : ICO("grip", 15), sorting ? " 並べ替えを終わる" : " 並べ替え");
   if (head) head.append(btn);
   if (!sorting) return;
   const panels = () => [...stack.children].filter(el => el.classList.contains("panel") && keyOf(el));
   main.classList.add("sorting");
   const line = h("div", { class: "sort-line" });
   for (const p of panels()){
-    const grip = h("div", { class: "sort-grip", title: "つかんで動かす" }, "⠿ ", keyOf(p));
+    const grip = h("div", { class: "sort-grip", title: "つかんで動かす" }, ICO("grip", 16), keyOf(p));
     p.prepend(grip);
     grip.addEventListener("pointerdown", e => {
       e.preventDefault(); grip.setPointerCapture(e.pointerId);
@@ -175,11 +195,11 @@ if (window.Game){
     try {
       const g = Game.ensure(); if (!panel || !g.started) return panel;
       const scene = panel.querySelector(".gscene, canvas"); const sceneBox = scene;
-      const foods = [["cookie", "🍪", "クッキー"], ["cake", "🎂", "ケーキ"]].filter(([k]) => g.inv[k]);
+      const foods = [["cookie", "cookie", "クッキー"], ["cake", "gift", "ケーキ"]].filter(([k]) => g.inv[k]);
       if (!sceneBox || !foods.length || (Game.isAway && Game.isAway())) return panel;
-      const tray = h("div", { class: "fd-tray" }, h("span", { class: "muted small" }, "おやつをペットへドラッグ："));
+      const tray = h("div", { class: "fd-tray" }, h("span", { class: "muted small" }, "おやつをペットへドラッグ"));
       for (const [k, em, nm] of foods){
-        const chip = h("span", { class: "fd-chip", title: `${nm}（タップでもあげられます）` }, em, h("b", {}, "×" + g.inv[k]));
+        const chip = h("span", { class: "fd-chip", title: `${nm}（タップでもあげられます）` }, ICO(em, 18), h("small", {}, nm), h("b", {}, "×" + g.inv[k]));
         chip.addEventListener("pointerdown", e => {
           e.preventDefault(); chip.setPointerCapture(e.pointerId);
           const r = chip.getBoundingClientRect(), x0 = r.left, y0 = r.top, dx = e.clientX - r.left, dy = e.clientY - r.top;
@@ -252,11 +272,21 @@ const css = `
 .panel.sort-snap{transition:top .22s cubic-bezier(.3,1.3,.5,1),left .22s,transform .22s}
 .sort-ph{border:2px dashed var(--line);border-radius:16px;background:color-mix(in srgb,var(--surface2) 60%,transparent)}
 .sort-line{display:none;position:absolute;height:3px;border-radius:2px;background:var(--accent);z-index:59;pointer-events:none;box-shadow:0 0 0 3px color-mix(in srgb,var(--accent) 25%,transparent)}
+/* 畳む */
+.fold-btn{border:0;background:none;cursor:pointer;color:var(--muted);width:30px;height:30px;border-radius:8px;display:grid;place-items:center;margin-left:auto;flex:none}
+.fold-btn:hover{background:var(--surface2);color:var(--ink)}
+.fold-btn .ico{transition:transform .2s}
+.panel.folded .fold-btn .ico{transform:rotate(-90deg)}
+.panel.folded{padding-top:12px;padding-bottom:12px}
+.panel.folded>:not(.fold-hd):not(.sort-grip){display:none!important}
+.panel.folded .fold-hd{margin:0}
+.panel.folded h2{font-size:1.02rem;color:var(--ink2)}
 /* おやつ */
 .fd-col{display:flex;flex-direction:column;min-width:0}
 .fd-tray{display:flex;align-items:center;gap:8px;margin-top:8px;flex-wrap:wrap}
-.fd-chip{display:inline-flex;align-items:center;gap:4px;padding:4px 10px;border-radius:999px;border:2px solid var(--line);background:var(--surface2);font-size:1.1rem;cursor:grab;touch-action:none;user-select:none;transition:transform .12s}
-.fd-chip b{font-size:.75rem;font-family:"DotGothic16",sans-serif}
+.fd-chip{display:inline-flex;align-items:center;gap:5px;padding:4px 10px;border-radius:999px;border:1.5px solid var(--line);background:var(--surface);color:var(--gold);cursor:grab;touch-action:none;user-select:none;transition:transform .12s}
+.fd-chip b{font-size:.75rem;font-family:"DotGothic16",sans-serif;color:var(--ink2)}
+.fd-chip small{font-size:.75rem;color:var(--ink)}
 .fd-chip:hover{transform:translateY(-2px)}
 .fd-chip.fd-src{opacity:.35}
 .fd-ghost{position:fixed;z-index:80;pointer-events:none;transform:scale(1.15) rotate(-6deg);box-shadow:0 10px 22px rgba(0,0,0,.25);background:var(--surface)}

@@ -997,7 +997,7 @@ function typeRingCard(){
 }
 function rulesFold(){
   const M = ym();
-  return fold("📖 遊び方",
+  return fold("遊び方",
     h("div", { class: "yo yo-rules" },
       h("p", {}, "敵は毎ターン、行動を ", h("b", {}, "A（攻め）と B（対応）の2つ"), " 予告して、", h("b", {}, "どちらか1つだけ"), " やる。どちらになるかは ", h("b", {}, "性格のルール"), " で決まる。性格がわかっているか、候補の答えがそろっていれば「確定」と出る。"),
       h("p", {}, "最初は性格の候補が2〜3個。候補の答えが割れたターンだけ「？」になる。敵の行動を見れば候補は絞れる。HPや交代で状態を変えれば、", h("b", {}, "敵に選ばせたい方を選ばせる"), " こともできる。"),
@@ -1018,7 +1018,7 @@ function dexFold(){
     const im = img(s.id, 44); if (!got && !seen) im.style.filter = "brightness(0) opacity(.4)"; else if (!got) im.style.opacity = ".55";
     g.append(h("div", { class: "ymon", onclick: () => (got || seen) && overlay(s.n, [h("div", { class: "yrow" }, img(s.id, 72), h("div", {}, tchip(s.t), h("p", { class: "xs ymut" }, s.role), h("div", { class: "xs" }, "なりやすい性格：" + s.pe.map(p => PE[p].n).join("・"))))]) }, im, h("div", { class: "n", style: "font-size:.6rem" }, got || seen ? s.n : "？？？")));
   }
-  return fold(`📕 図鑑（仲間にした ${Object.keys(M.got).length}・出会った ${Object.keys(M.dex).length}／${list.length}）`, g);
+  return fold(`図鑑（仲間にした ${Object.keys(M.got).length}・出会った ${Object.keys(M.dex).length}／${list.length}）`, g);
 }
 
 /* ---------- はじめての説明 ---------- */

@@ -56,20 +56,20 @@ const subDone = (...subs) => { const P = rootProgress(); return subs.every(s => 
    ミッション
    ============================================================ */
 const MIS = {
-  goal:    { ic: "📇", text: n => `${leafName(rootLabel())}の新規を${n}枚`, ev: "newRoot" },
-  focus:   { ic: "🎯", text: n => `重点（${(focusOn()?.subjects || []).join("・")}）の新規を${n}枚`, ev: "newFocus" },
-  ans:     { ic: "✏️", text: n => `カードに${n}回答える`, ev: "ans" },
-  rev:     { ic: "🔁", text: n => `復習カードに${n}回答える`, ev: "rev" },
-  combo:   { ic: "🔥", text: n => `1回の学習で${n}コンボ`, ev: "combo", max: true },
-  am:      { ic: "🌅", text: n => `お昼の12時までに${n}回答える`, ev: "am" },
-  pet:     { ic: "🤚", text: n => `${G.petName()}を${n}回なでる`, ev: "pet" },
-  trip:    { ic: "🧭", text: () => "おでかけに送り出す", ev: "trip" },
-  feed:    { ic: "🍪", text: () => "おやつをあげる", ev: "feed" },
+  goal:    { ic: "cards", text: n => `${leafName(rootLabel())}の新規を${n}枚`, ev: "newRoot" },
+  focus:   { ic: "target", text: n => `重点（${(focusOn()?.subjects || []).join("・")}）の新規を${n}枚`, ev: "newFocus" },
+  ans:     { ic: "pen", text: n => `カードに${n}回答える`, ev: "ans" },
+  rev:     { ic: "repeat", text: n => `復習カードに${n}回答える`, ev: "rev" },
+  combo:   { ic: "flame", text: n => `1回の学習で${n}コンボ`, ev: "combo", max: true },
+  am:      { ic: "sun", text: n => `お昼の12時までに${n}回答える`, ev: "am" },
+  pet:     { ic: "hand", text: n => `${G.petName()}を${n}回なでる`, ev: "pet" },
+  trip:    { ic: "compass", text: () => "おでかけに送り出す", ev: "trip" },
+  feed:    { ic: "cookie", text: () => "おやつをあげる", ev: "feed" },
   // 週
-  wnew:    { ic: "📇", text: n => `今週、${leafName(rootLabel())}の新規を${n}枚`, ev: "newRoot" },
-  wdays:   { ic: "📅", text: n => `今週、${n}日カードを解く`, ev: "day" },
-  wperf:   { ic: "🌟", text: n => `今週、デイリーを全部クリアした日を${n}日`, ev: "perfect" },
-  wtrip:   { ic: "🧳", text: n => `今週、おでかけから${n}回帰ってくる`, ev: "home" }
+  wnew:    { ic: "cards", text: n => `今週、${leafName(rootLabel())}の新規を${n}枚`, ev: "newRoot" },
+  wdays:   { ic: "calendar", text: n => `今週、${n}日カードを解く`, ev: "day" },
+  wperf:   { ic: "star", text: n => `今週、デイリーを全部クリアした日を${n}日`, ev: "perfect" },
+  wtrip:   { ic: "bag", text: n => `今週、おでかけから${n}回帰ってくる`, ev: "home" }
 };
 function newMis(type, n, reward){ return { type, n, p: 0, done: false, got: false, reward }; }
 function rollMissions(){
@@ -118,7 +118,7 @@ function addTickets(n){ try { const A = arc(); A.bonus = (A.bonus || 0) + n; } c
 function give(reward, why){
   const g = G.ensure(), out = [];
   if (reward.coins){ g.coins += reward.coins; g.stats.coinsEarned = (g.stats.coinsEarned || 0) + reward.coins; out.push(`コイン +${reward.coins}`); }
-  if (reward.tk){ addTickets(reward.tk); out.push(`🎟 +${reward.tk}`); }
+  if (reward.tk){ addTickets(reward.tk); out.push(`プレイ券 +${reward.tk}`); }
   if (reward.chest){ g.chests.push(reward.chest); out.push(`${G.RARITY[reward.chest].name}の宝箱`); }
   if (reward.xp){ const ev = { levels: [], coins: 0 }; G.addXp(reward.xp, ev); g.coins += ev.coins; out.push(`+${reward.xp} XP`); }
   return out.join("・");
@@ -139,13 +139,13 @@ function claimAll(){
 }
 function misRow(m, small){
   const M = MIS[m.type], p = Math.min(1, m.p / m.n);
-  const rw = [m.reward.coins ? `🪙${m.reward.coins}` : "", m.reward.tk ? `🎟${m.reward.tk}` : "", m.reward.chest ? "📦" : ""].filter(Boolean).join(" ");
+  const rw = h("span", { class: "rw" }, ...[m.reward.coins ? [ICO("coin", 14), String(m.reward.coins)] : null, m.reward.tk ? [ICO("ticket", 14), String(m.reward.tk)] : null, m.reward.chest ? [ICO("chest", 14)] : null].filter(Boolean).flat());
   return h("div", { class: "gx-mis" + (m.got ? " got" : m.done ? " done" : "") + (small ? " sm" : "") },
-    h("span", { class: "ic" }, m.got ? "✅" : M.ic),
+    h("span", { class: "ic" }, ICO(m.got ? "checkCircle" : M.ic, small ? 15 : 18)),
     h("div", { class: "bd" }, h("div", { class: "tx" }, M.text(m.n)),
       h("div", { class: "gx-bar" }, h("i", { style: `width:${p * 100}%` }))),
     h("span", { class: "pr" }, m.got ? "済" : m.done ? "達成！" : `${m.p}/${m.n}`),
-    small ? null : h("span", { class: "rw" }, rw),
+    small ? null : rw,
     !small && m.done && !m.got ? h("button", { class: "gbtn hot", onclick: e => { e.stopPropagation(); claim(m); route(true); refreshModal(); } }, "受け取る") : null);
 }
 
@@ -154,15 +154,18 @@ function misRow(m, small){
    ============================================================ */
 // おみやげ: [絵文字, 名前, レア度 1=ふつう 2=レア 3=でんせつ]
 const DEST = [
-  { id: "field",   name: "はらっぱ",           em: "🌼", h: 1, lv: 2,  cost: 10, sou: [["🍀", "よつば", 1], ["🐞", "てんとうむし", 1], ["🌼", "たんぽぽ", 1], ["🦗", "ばったのあしあと", 1], ["🌈", "にじのかけら", 2], ["👑", "はらっぱのおうかん", 3]] },
-  { id: "forest",  name: "もりのおく",         em: "🌲", h: 3, lv: 5,  cost: 15, sou: [["🍄", "きのこ", 1], ["🌰", "どんぐり", 1], ["🪵", "まるた", 1], ["🪶", "ふくろうのはね", 1], ["🍯", "はちみつ", 2], ["🦌", "しかのつの", 3]] },
-  { id: "beach",   name: "うみべ",             em: "🏖️", h: 3, lv: 8,  cost: 15, sou: [["🐚", "まきがい", 1], ["⭐", "ひとで", 1], ["🦀", "かにのはさみ", 1], ["🫧", "しゃぼんだま", 1], ["🐬", "いるかのふえ", 2], ["🗺️", "たからのちず", 3]] },
-  { id: "clinic",  name: "だいがくびょういん", em: "🏥", h: 4, lv: 9,  cost: 20, sou: [["🩹", "ばんそうこう", 1], ["💊", "カプセル", 1], ["🩺", "ちょうしんき", 1], ["🧪", "しけんかん", 1], ["🦴", "ほねのもけい", 2], ["🥼", "きんのはくい", 3]] },
-  { id: "snow",    name: "ゆきやま",           em: "🏔️", h: 6, lv: 12, cost: 25, sou: [["❄️", "ゆきのけっしょう", 1], ["⛄", "ゆきだるま", 1], ["🧤", "てぶくろ", 1], ["🍵", "あったかいおちゃ", 1], ["🐧", "ペンギンのはね", 2], ["💎", "こおりのほうせき", 3]] },
-  { id: "library", name: "ふるいとしょかん",   em: "📚", h: 6, lv: 15, cost: 25, sou: [["📜", "まきもの", 1], ["🔖", "しおり", 1], ["🖋️", "はねペン", 1], ["🕯️", "ろうそく", 1], ["📗", "ひみつのきょうかしょ", 2], ["🗝️", "きんのかぎ", 3]] },
-  { id: "volcano", name: "かざん",             em: "🌋", h: 8, lv: 18, cost: 30, sou: [["🪨", "ようがんせき", 1], ["🔥", "ほのおのたね", 1], ["♨️", "おんせんのゆ", 1], ["🥚", "おんせんたまご", 1], ["🐲", "ひりゅうのつめ", 2], ["🌟", "マグマのしんじゅ", 3]] },
-  { id: "sky",     name: "ほしぞら",           em: "🌌", h: 8, lv: 22, cost: 30, sou: [["🌠", "ながれぼし", 1], ["🌙", "みかづき", 1], ["☄️", "すいせいのしっぽ", 1], ["🪐", "どせいのわっか", 1], ["✨", "ねがいごと", 2], ["🐉", "でんせつのうろこ", 3]] }
+  { id: "field",   name: "はらっぱ",           art: ["clover", "green"], h: 1, lv: 2,  cost: 10, sou: [["clover:green", "よつば", 1], ["bug:red", "てんとうむし", 1], ["flower:yellow", "たんぽぽ", 1], ["feather:green", "ばったのあしあと", 1], ["rainbow:rainbow", "にじのかけら", 2], ["crown:gold", "はらっぱのおうかん", 3]] },
+  { id: "forest",  name: "もりのおく",         art: ["mushroom", "red"], h: 3, lv: 5,  cost: 15, sou: [["mushroom:red", "きのこ", 1], ["acorn:brown", "どんぐり", 1], ["log:brown", "まるた", 1], ["feather:cream", "ふくろうのはね", 1], ["honey:yellow", "はちみつ", 2], ["horn:brown", "しかのつの", 3]] },
+  { id: "beach",   name: "うみべ",             art: ["shell", "pink"], h: 3, lv: 8,  cost: 15, sou: [["shell:pink", "まきがい", 1], ["star:fire", "ひとで", 1], ["claw:red", "かにのはさみ", 1], ["bubble:blue", "しゃぼんだま", 1], ["key:teal", "いるかのふえ", 2], ["scroll:cream", "たからのちず", 3]] },
+  { id: "clinic",  name: "だいがくびょういん", art: ["steth", "medic"], h: 4, lv: 9,  cost: 20, sou: [["bandage:cream", "ばんそうこう", 1], ["capsule:capsule", "カプセル", 1], ["steth:medic", "ちょうしんき", 1], ["flask:flask", "しけんかん", 1], ["bone:cream", "ほねのもけい", 2], ["coat:gold", "きんのはくい", 3]] },
+  { id: "snow",    name: "ゆきやま",           art: ["snowflake", "ice"], h: 6, lv: 12, cost: 25, sou: [["snowflake:ice", "ゆきのけっしょう", 1], ["snowman:white", "ゆきだるま", 1], ["mitten:red", "てぶくろ", 1], ["cup:green", "あったかいおちゃ", 1], ["feather:gray", "ペンギンのはね", 2], ["gem:ice", "こおりのほうせき", 3]] },
+  { id: "library", name: "ふるいとしょかん",   art: ["book", "purple"], h: 6, lv: 15, cost: 25, sou: [["scroll:cream", "まきもの", 1], ["bookmark:red", "しおり", 1], ["pen:purple", "はねペン", 1], ["candle:cream", "ろうそく", 1], ["book:green", "ひみつのきょうかしょ", 2], ["key:gold", "きんのかぎ", 3]] },
+  { id: "volcano", name: "かざん",             art: ["flame", "fire"], h: 8, lv: 18, cost: 30, sou: [["rock:gray", "ようがんせき", 1], ["flame:fire", "ほのおのたね", 1], ["cup:teal", "おんせんのゆ", 1], ["egg:cream", "おんせんたまご", 1], ["claw:fire", "ひりゅうのつめ", 2], ["pearl:fire", "マグマのしんじゅ", 3]] },
+  { id: "sky",     name: "ほしぞら",           art: ["moon", "night"], h: 8, lv: 22, cost: 30, sou: [["comet:night", "ながれぼし", 1], ["moon:night", "みかづき", 1], ["comet:blue", "すいせいのしっぽ", 1], ["planet:yellow", "どせいのわっか", 1], ["sparkle:night", "ねがいごと", 2], ["scale:teal", "でんせつのうろこ", 3]] }
 ];
+/** おみやげ・行き先のドット絵（souvenir-art.js）。silhouette なら影だけ */
+const souImg = (s, size = 30, silhouette = false) => { const [g, p] = s[0].split(":"); return SOU_IMG(g, silhouette ? "gray" : p, size); };
+const destImg = (d, size = 30) => SOU_IMG(d.art[0], d.art[1], size);
 const SOU_ALL = DEST.flatMap(d => d.sou.map(s => d.id + ":" + s[1]));
 const souKey = (d, s) => d.id + ":" + s[1];
 function trip(){ return X().trip || null; }
@@ -219,11 +222,11 @@ function homeModal(){
   const res = finishTrip(); if (!res) return;
   G.SFX.open(res.sou.some(s => s[2] === 3) ? "legendary" : res.sou.some(s => s[2] === 2) ? "epic" : "rare");
   const body = h("div", { class: "gx-home" },
-    h("div", { class: "big" }, res.d.em),
+    h("div", { class: "big" }, destImg(res.d, 56)),
     h("p", {}, `${G.petName()}が${res.d.name}から帰ってきた！`),
-    h("div", { class: "gx-sou-row" }, ...res.sou.map(s => h("div", { class: "gx-sou r" + s[2] + (res.newSou.includes(s) ? " new" : "") }, h("span", { class: "e" }, s[0]), h("span", { class: "n" }, s[1]), res.newSou.includes(s) ? h("b", {}, "NEW") : null))),
+    h("div", { class: "gx-sou-row" }, ...res.sou.map(s => h("div", { class: "gx-sou r" + s[2] + (res.newSou.includes(s) ? " new" : "") }, h("span", { class: "e" }, souImg(s)), h("span", { class: "n" }, s[1]), res.newSou.includes(s) ? h("b", {}, "NEW") : null))),
     h("p", { class: "muted small" }, [`コイン +${res.coins}`, `XP +${res.xp}`, ...res.items].join("・")),
-    res.set ? h("p", { style: "font-weight:700;color:#cf951b" }, `🎉 ${res.d.name}のおみやげをコンプリート！ コイン +300`) : null);
+    res.set ? h("p", { style: "font-weight:700;color:var(--gold)" }, `${res.d.name}のおみやげをコンプリート！ コイン +300`) : null);
   modal({ title: "おかえり！", body, buttons: [{ label: "やったー！", primary: true, value: true }] }).then(() => route(true));
 }
 
@@ -239,7 +242,7 @@ function tripModal(){
     if (t){
       const d = DEST.find(z => z.id === t.dest);
       const p = 1 - tripLeft() / (t.end - t.start);
-      body.append(h("div", { class: "gx-away" }, h("div", { class: "big" }, d.em),
+      body.append(h("div", { class: "gx-away" }, h("div", { class: "big" }, destImg(d, 44)),
         h("div", {}, h("b", {}, `${d.name}へおでかけ中`), h("div", { class: "muted small" }, `あと ${fmtLeft(tripLeft())}・カードを1回解くと2分はやく帰ってくる`),
           h("div", { class: "gx-bar", style: "margin-top:6px" }, h("i", { style: `width:${p * 100}%` })))));
       return;
@@ -252,7 +255,7 @@ function tripModal(){
     const tiles = DEST.map(d => {
       const lock = g.level < d.lv, cnt = d.sou.filter(s => x.sou[souKey(d, s)]).length;
       const el = h("div", { class: "gx-dest" + (lock ? " lock" : "") + (chosen === d ? " pick" : ""), onclick: () => { if (lock){ toast(`Lv${d.lv}で行けるようになります`); return; } chosen = d; draw(); } },
-        h("div", { class: "em" }, lock ? "🔒" : d.em), h("b", {}, d.name),
+        h("div", { class: "em" }, lock ? ICO("lock", 26) : destImg(d, 32)), h("b", {}, d.name),
         h("div", { class: "muted small" }, lock ? `Lv${d.lv}で解放` : `${d.h}時間・まんぷく${d.cost}%`),
         h("div", { class: "small" }, `おみやげ ${cnt}/${d.sou.length}`));
       el._d = d; el._lock = lock; return el;
@@ -295,7 +298,7 @@ function tripModal(){
   };
   draw();
   let closeModal = () => {};
-  modal({ title: "おでかけ", wide: true, body, onOpen: box => { closeModal = () => box._close && box._close(null); } }).then(() => { if (currentView === "decks") route(true); });
+  modal({ title: "おでかけ", wide: true, body, onOpen: box => { closeModal = () => box._close && box._close(null); } }).then(() => { if (currentView === "decks" || currentView === "pet") route(true); });
 }
 G.openTrip = tripModal;
 
@@ -403,7 +406,7 @@ G.react = function(ev){
 G.hook = function(kind){
   try {
     rollMissions(); const done = bump(kind);
-    if (done.length){ G.gtoast(["ミッション達成！", h("small", {}, "ミッションから受け取ろう")], "goal", "star"); setTimeout(() => { if (currentView === "decks") route(true); }, 900); }
+    if (done.length){ G.gtoast(["ミッション達成！", h("small", {}, "ミッションから受け取ろう")], "goal", "star"); setTimeout(() => { if (currentView === "decks" || currentView === "pet") route(true); }, 900); }
   } catch(e){ console.warn(e); }
 };
 
@@ -418,7 +421,8 @@ G.homePanel = function(){
     const tt = panel.querySelector(".gtitle"), tc = titleChip(); if (tt && tc) tt.querySelector(".gname")?.after(tc);
     // ミッション（小）
     const goal = panel.querySelector(".ggoal");
-    if (goal){
+    const onPetPage = currentView === "pet"; // ペットのページでは下にミッションの一覧があるので、小さい一覧とやりこみボタンは出さない
+    if (goal && !onPetPage){
       const box = h("div", { class: "gx-mini", onclick: () => yarikomiModal("mis") }, ...x.mis.list.map(m => misRow(m, true)));
       goal.after(box);
     }
@@ -428,11 +432,11 @@ G.homePanel = function(){
       const back = t && tripLeft() === 0;
       btns.prepend(...[
         n ? h("button", { class: "gbtn hot", onclick: () => { claimAll(); route(true); } }, PX.icon("gem", 2), `ミッション報酬 ×${n}`) : null,
-        back ? h("button", { class: "gbtn hot", onclick: homeModal }, "🎁", "おかえり！") : null
+        back ? h("button", { class: "gbtn hot", onclick: homeModal }, ICO("gift", 16), "おかえり！") : null
       ].filter(Boolean));
-      btns.append(
-        g.evo >= 1 ? h("button", { class: "gbtn", onclick: tripModal }, "🧭", t ? (back ? "おでかけ" : `おでかけ中 ${fmtLeft(tripLeft())}`) : "おでかけ") : null,
-        h("button", { class: "gbtn", onclick: () => yarikomiModal() }, PX.icon("joy", 2), "やりこみ"));
+      btns.append(...[
+        g.evo >= 1 ? h("button", { class: "gbtn", onclick: tripModal }, ICO("compass", 16), t ? (back ? "おでかけ" : `おでかけ中 ${fmtLeft(tripLeft())}`) : "おでかけ") : null,
+        onPetPage ? null : h("button", { class: "gbtn", onclick: () => yarikomiModal() }, PX.icon("joy", 2), "やりこみ")].filter(Boolean));
     }
   } catch(e){ console.warn(e); }
   return panel;
@@ -441,9 +445,9 @@ G.homePanel = function(){
 /* ---------- やりこみ画面（ミッション・図鑑・称号・殿堂） ---------- */
 let _refresh = null;
 function refreshModal(){ _refresh && _refresh(); }
-function yarikomiModal(tab = "mis"){
+/** やりこみ（ミッション・図鑑・称号・殿堂）を body に描く。ペットのページではそのまま、ほかの画面からはダイアログで */
+function renderYarikomi(body, tab = "mis", closeIt = () => {}){
   const g = G.ensure(), x = rollMissions();
-  const body = h("div", {});
   const tabs = [["mis", "ミッション"], ["zukan", "おみやげ図鑑"], ["title", "称号"], ["fame", "殿堂"]];
   const draw = () => {
     body.innerHTML = "";
@@ -454,11 +458,11 @@ function yarikomiModal(tab = "mis"){
       const n = claimable();
       put(
         n ? h("div", { class: "row", style: "margin:4px 0 8px" }, h("div", { class: "spacer" }), h("button", { class: "gbtn hot", onclick: () => { claimAll(); draw(); } }, `まとめて受け取る ×${n}`)) : null,
-        h("h3", {}, "きょうのミッション", h("small", { class: "muted", style: "margin-left:8px;font-weight:400" }, "全部クリアでエピックの宝箱＋🎟5")),
+        h("h3", {}, "きょうのミッション", h("small", { class: "muted", style: "margin-left:8px;font-weight:400" }, "全部クリアでエピックの宝箱＋プレイ券5")),
         ...x.mis.list.map(m => misRow(m)),
-        h("h3", { style: "margin-top:14px" }, "今週のミッション", h("small", { class: "muted", style: "margin-left:8px;font-weight:400" }, `あと${wleft}日・全部クリアでレジェンドの宝箱＋🎟15`)),
+        h("h3", { style: "margin-top:14px" }, "今週のミッション", h("small", { class: "muted", style: "margin-left:8px;font-weight:400" }, `あと${wleft}日・全部クリアでレジェンドの宝箱＋プレイ券15`)),
         ...x.wmis.list.map(m => misRow(m)),
-        h("p", { class: "muted small", style: "margin-top:10px" }, "🎟 はゲームタブのプレイ券。ミッションは評価ボタンに関係なく進むので、いつも通り正直に押して大丈夫。"),
+        h("p", { class: "muted small", style: "margin-top:10px" }, "プレイ券はゲームタブで使えます。ミッションは評価ボタンに関係なく進むので、いつも通り正直に押して大丈夫。"),
         h("div", { class: "gchips", style: "margin-top:4px" }, h("span", { class: "gchip" }, `受け取った ${x.st.mis}個`), h("span", { class: "gchip" }, `パーフェクトの日 ${x.st.perfect}日`)));
     } else if (tab === "zukan"){
       const have = Object.keys(x.sou).length;
@@ -466,9 +470,9 @@ function yarikomiModal(tab = "mis"){
       for (const d of DEST){
         const cnt = d.sou.filter(s => x.sou[souKey(d, s)]).length, lock = g.level < d.lv;
         body.append(h("div", { class: "gx-zk" },
-          h("div", { class: "hd" }, h("span", {}, lock ? "🔒" : d.em), h("b", {}, d.name), h("span", { class: "muted small" }, lock ? `Lv${d.lv}で解放` : `${cnt}/${d.sou.length}・${x.expBy[d.id] || 0}回`), (x.setDone || {})[d.id] ? h("span", { class: "gx-title" }, "コンプ") : null),
+          h("div", { class: "hd" }, h("span", {}, lock ? ICO("lock", 22) : destImg(d, 26)), h("b", {}, d.name), h("span", { class: "muted small" }, lock ? `Lv${d.lv}で解放` : `${cnt}/${d.sou.length}・${x.expBy[d.id] || 0}回`), (x.setDone || {})[d.id] ? h("span", { class: "gx-title" }, "コンプ") : null),
           h("div", { class: "gx-sou-row" }, ...d.sou.map(s => { const k = souKey(d, s), n = x.sou[k] || 0;
-            return h("div", { class: "gx-sou r" + s[2] + (n ? "" : " no") }, h("span", { class: "e" }, n ? s[0] : "？"), h("span", { class: "n" }, n ? s[1] : "？？？"), n > 1 ? h("small", {}, "×" + n) : null); }))));
+            return h("div", { class: "gx-sou r" + s[2] + (n ? "" : " no") }, h("span", { class: "e" }, souImg(s, 30, !n)), h("span", { class: "n" }, n ? s[1] : "？？？"), n > 1 ? h("small", {}, "×" + n) : null); }))));
       }
     } else if (tab === "title"){
       const ids = Object.keys(TITLE_OF);
@@ -489,14 +493,65 @@ function yarikomiModal(tab = "mis"){
         })) : h("p", { class: "muted", style: "text-align:center;margin-top:16px" }, "まだだれもいません"));
     }
   };
-  let closeIt = () => {};
   _refresh = draw; draw();
-  modal({ title: "やりこみ", wide: true, body, onOpen: box => { closeIt = () => box._close && box._close(null); } }).then(() => { _refresh = null; if (currentView === "decks") route(true); });
+  return draw;
+}
+function yarikomiModal(tab = "mis"){
+  if (currentView === "pet"){ PET_TAB = tab; route(true); setTimeout(() => document.querySelector(".gx-inline")?.scrollIntoView({ behavior: "smooth", block: "start" }), 50); return; }
+  const body = h("div", {}); let closeIt = () => {};
+  renderYarikomi(body, tab, () => closeIt());
+  modal({ title: "やりこみ", wide: true, body, onOpen: box => { closeIt = () => box._close && box._close(null); } }).then(() => { _refresh = null; if (currentView === "decks" || currentView === "pet") route(true); });
 }
 G.yarikomi = yarikomiModal;
+G.claimable = () => { try { return G.ensure().started ? claimable() + (trip() && tripLeft() === 0 ? 1 : 0) : 0; } catch(e){ return 0; } };
+
+/* ---------- ペットのページ（サイドバー「ペット」）と、学習ページの小さな帯 ---------- */
+let PET_TAB = "mis";
+VIEWS.pet = main => {
+  const g = G.ensure();
+  main.append(h("div", { class: "pl-hero" }, h("h1", {}, "ペット"), h("span", { class: "muted small" }, "カードを解くと育ちます。ミッション・おでかけ・図鑑・殿堂はここ。")));
+  const panel = G.homePanel(); if (panel) main.append(panel);
+  if (!g.started) return;
+  const box = h("div", { class: "panel gx-inline" }); main.append(box);
+  const tabsWrap = h("div", {});
+  box.append(tabsWrap);
+  renderYarikomi(tabsWrap, PET_TAB);
+  tabsWrap.addEventListener("click", e => { const b = e.target.closest(".gx-tab"); if (b) PET_TAB = ["mis", "zukan", "title", "fame"][[...b.parentNode.children].indexOf(b)] || "mis"; });
+};
+G.compactPanel = function(){
+  const g = G.ensure();
+  if (!g.started) return G.homePanel(); // たまごを選ぶところはそのまま
+  const x = rollMissions(), need = G.need(g.level), done = x.mis.list.filter(m => m.done).length, n = claimable();
+  const v = new G.PetView({ w: 44, h: 42, scale: 2, ground: 39, still: away() });
+  const t = trip();
+  return h("div", { class: "panel gx-strip", onclick: e => { if (!e.target.closest("button")) go("pet"); }, title: "ペットのページへ" },
+    h("div", { class: "gs-pet" + (away() && tripLeft() > 0 ? " away" : "") }, v.cv),
+    h("div", { class: "gs-main" },
+      h("div", { class: "gs-top" }, h("b", {}, G.petName()), h("span", { class: "gs-lv" }, `Lv ${g.level}`), titleChip()),
+      h("div", { class: "gx-bar" }, h("i", { style: `width:${Math.min(100, g.xp / need * 100)}%` })),
+      h("div", { class: "gs-meta" },
+        h("span", {}, ICO("cards", 14), ` 今日 ${g.daily?.cards || 0}/${g.goal}枚`),
+        h("span", {}, ICO("list", 14), ` ミッション ${done}/${x.mis.list.length}`),
+        t ? h("span", {}, ICO("compass", 14), tripLeft() > 0 ? ` おでかけ中 あと${fmtLeft(tripLeft())}` : " 帰ってきた！") : null)),
+    n ? h("button", { class: "gbtn hot", onclick: () => { claimAll(); route(true); } }, ICO("gift", 16), `受け取る ×${n}`) : null,
+    h("button", { class: "btn sm", onclick: () => go("pet") }, "ペットへ", ICO("chevR", 14)));
+};
 
 /* ---------- 見た目 ---------- */
 const css = `
+.gx-strip{display:flex;align-items:center;gap:14px;cursor:pointer;padding:12px 16px;transition:box-shadow .15s,transform .15s}
+.gx-strip:hover{box-shadow:0 8px 22px rgba(31,35,41,.1);transform:translateY(-1px)}
+.gs-pet{width:66px;height:62px;border-radius:12px;background:linear-gradient(180deg,#cfe3f3,#e9f2e1);display:grid;place-items:center;flex:none;overflow:hidden}
+.gs-pet canvas{width:66px!important;height:auto!important;image-rendering:pixelated}
+.gs-pet.away canvas{opacity:.25}
+.gs-main{flex:1;min-width:0;display:flex;flex-direction:column;gap:4px}
+.gs-top{display:flex;align-items:baseline;gap:8px}
+.gs-top b{font-family:var(--f-head);font-size:1.05rem}
+.gs-lv{font-family:"DotGothic16",sans-serif;font-size:.8rem;color:var(--ink2)}
+.gs-meta{display:flex;gap:14px;flex-wrap:wrap;font-size:.78rem;color:var(--ink2)}
+.gs-meta span{display:inline-flex;align-items:center;gap:3px}
+.gx-inline{margin-top:14px}
+.gx-mis .rw{display:inline-flex;align-items:center;gap:3px}
 .gx-mini{display:flex;flex-direction:column;gap:3px;margin:6px 0 2px;cursor:pointer;max-width:360px}
 .gx-mis{display:grid;grid-template-columns:22px minmax(0,1fr) auto auto auto;gap:8px;align-items:center;border:1px solid var(--line);border-radius:9px;padding:7px 10px;background:var(--surface2);margin-top:6px}
 .gx-mis.sm{grid-template-columns:18px minmax(0,1fr) auto;padding:3px 8px;margin:0;border-radius:7px;font-size:.8rem}
@@ -505,15 +560,15 @@ const css = `
 .gx-mis.sm .tx{font-size:.78rem}
 .gx-mis .pr{font-family:"DotGothic16",sans-serif;font-variant-numeric:tabular-nums;font-size:.85rem}
 .gx-mis .rw{font-size:.8rem;color:var(--ink2);white-space:nowrap}
-.gx-mis.done{border-color:#e0a21c;background:color-mix(in srgb,#ffd447 18%,var(--surface2))}
+.gx-mis.done{border-color:var(--gold);background:var(--gold-soft)}
 .gx-mis.got{opacity:.55}
 .gx-bar{height:6px;border-radius:3px;background:var(--line);overflow:hidden;margin-top:3px}
 .gx-mis.sm .gx-bar{height:4px;margin-top:2px}
-.gx-bar>i{display:block;height:100%;background:#4cc35a;border-radius:3px;transition:width .4s}
+.gx-bar>i{display:block;height:100%;background:var(--good);border-radius:3px;transition:width .4s}
 .gx-tabs{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px}
 .gx-tab{font-family:"DotGothic16",sans-serif;border:2px solid var(--line);background:var(--surface);color:var(--ink);border-radius:7px;padding:3px 12px;cursor:pointer}
 .gx-tab.on{border-color:var(--ink);background:var(--ink);color:var(--surface)}
-.gx-title{display:inline-block;font-family:"DotGothic16",sans-serif;font-size:.78rem;color:#b07a10;background:color-mix(in srgb,#ffd447 22%,transparent);border-radius:5px;padding:1px 6px;margin-left:6px}
+.gx-title{display:inline-block;font-family:"DotGothic16",sans-serif;font-size:.78rem;color:var(--gold);background:var(--gold-soft);border-radius:5px;padding:1px 6px;margin-left:6px}
 .gx-titles{display:flex;flex-wrap:wrap;gap:6px}
 .gx-tchip{font-family:"DotGothic16",sans-serif;border:1.5px solid var(--line);background:var(--surface2);color:var(--ink);border-radius:999px;padding:3px 12px;cursor:pointer}
 .gx-tchip.on{border-color:#e0a21c;background:color-mix(in srgb,#ffd447 30%,var(--surface2))}
@@ -522,13 +577,13 @@ const css = `
 .gx-zk .hd{display:flex;gap:8px;align-items:center;margin-bottom:6px}
 .gx-sou-row{display:flex;flex-wrap:wrap;gap:6px}
 .gx-sou{position:relative;display:flex;flex-direction:column;align-items:center;width:78px;padding:6px 4px;border-radius:8px;border:2px solid var(--line);background:var(--surface)}
-.gx-sou .e{font-size:1.6rem;line-height:1.2}
+.gx-sou .e{line-height:0;margin:2px 0 4px}
 .gx-sou .n{font-size:.68rem;text-align:center;line-height:1.2}
 .gx-sou small{position:absolute;top:2px;right:4px;font-size:.65rem;color:var(--ink2)}
 .gx-sou b{position:absolute;top:-8px;left:50%;transform:translateX(-50%);font-size:.6rem;background:#e8483f;color:#fff;border-radius:4px;padding:0 4px}
 .gx-sou.r2{border-color:#5f8fd0}.gx-sou.r3{border-color:#e0a21c;box-shadow:0 0 0 2px color-mix(in srgb,#ffd447 40%,transparent)}
 .gx-sou.no{opacity:.4;border-style:dashed}
-.gx-home{text-align:center}.gx-home .big{font-size:3rem}.gx-home .gx-sou-row{justify-content:center;margin:8px 0}
+.gx-home{text-align:center}.gx-home .big{display:flex;justify-content:center;margin:4px 0}.gx-home .gx-sou-row{justify-content:center;margin:8px 0}
 .gx-trip{user-select:none;-webkit-user-select:none}
 .gx-trip-wrap{display:flex;gap:14px;align-items:flex-start;flex-wrap:wrap}
 .gx-nest{position:relative;width:104px;flex:none;display:flex;flex-direction:column;align-items:center;gap:4px}
@@ -540,15 +595,15 @@ const css = `
 .gx-tok.back{transition:left .3s cubic-bezier(.3,1.5,.5,1),top .3s cubic-bezier(.3,1.5,.5,1),transform .3s;transform:none;box-shadow:none}
 .gx-dests{flex:1;min-width:240px;display:grid;grid-template-columns:repeat(auto-fill,minmax(132px,1fr));gap:8px}
 .gx-dest{border:2px solid var(--line);border-radius:10px;padding:8px;background:var(--surface2);cursor:pointer;display:flex;flex-direction:column;gap:2px;transition:background .12s,border-color .12s,transform .12s}
-.gx-dest .em{font-size:1.6rem}
+.gx-dest .em{line-height:0;color:var(--muted)}
 .gx-dest.lock{opacity:.5}
 .gx-dest.pick{border-color:var(--ink)}
 .gx-dest.over{border-color:#4cc35a;background:color-mix(in srgb,#4cc35a 18%,var(--surface2));transform:scale(1.03)}
 .gx-dest.no{border-color:#e8483f;background:color-mix(in srgb,#e8483f 12%,var(--surface2))}
-.gx-away{display:flex;gap:14px;align-items:center}.gx-away .big{font-size:2.6rem}.gx-away>div:last-child{flex:1}
+.gx-away{display:flex;gap:14px;align-items:center}.gx-away .big{line-height:0}.gx-away>div:last-child{flex:1}
 .gx-fame{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:8px;margin-top:10px}
 .gx-fm{display:flex;gap:10px;align-items:center;border:1px solid var(--line);border-radius:10px;padding:6px 10px;background:var(--surface2)}
 `;
 const st = document.createElement("style"); st.textContent = css; document.head.append(st);
-try { if (currentView === "decks") route(true); } catch(e){}
+try { if (currentView === "decks" || currentView === "pet") route(true); } catch(e){}
 })();
