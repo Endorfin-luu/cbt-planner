@@ -17,22 +17,25 @@
 <link href="https://fonts.googleapis.com/css2?family=BIZ+UDPGothic:wght@400;700&family=BIZ+UDPMincho:wght@400;700&family=DotGothic16&display=swap" rel="stylesheet">
 <style>
 :root{
-  --bg:#f5f4f0; --surface:#ffffff; --surface2:#faf9f6; --ink:#1c1c1e; --ink2:#4f5056; --muted:#86878d; --line:#e2e0da;
-  --accent:#2160c4; --accent-ink:#ffffff; --accent-soft:#e6eefb;
-  --new:#2160c4; --learn:#c2352c; --rev:#1d7f47;
-  --again:#c2352c; --hard:#5e636b; --good:#1d7f47; --easy:#2160c4;
-  --cloze:#2160c4; --shadow:0 1px 2px rgba(0,0,0,.05),0 4px 16px rgba(0,0,0,.05);
+  /* 配色：和紙の地＋藍のアクセント。新規＝藍、学習中＝朱、復習・正解＝常盤（緑）、ごほうび＝山吹（金） */
+  --bg:#f3f0e9; --surface:#ffffff; --surface2:#f8f6f1; --ink:#1f2329; --ink2:#4e5562; --muted:#8a8f98; --line:#e2ddd2;
+  --accent:#2d5a98; --accent-ink:#ffffff; --accent-soft:#e8eef8;
+  --new:#2f6bc9; --learn:#cf4f2c; --rev:#2c8459;
+  --again:#c73c3c; --hard:#66707c; --good:#2c8459; --easy:#2f6bc9;
+  --gold:#bf8a1f; --gold-soft:#fbf1dc; --slate:#5d6878;
+  --cloze:#2f6bc9; --shadow:0 1px 2px rgba(31,35,41,.05),0 6px 18px rgba(31,35,41,.06);
   --f-body:"BIZ UDPGothic","Hiragino Sans","Yu Gothic",system-ui,sans-serif;
   --f-head:"BIZ UDPMincho","Hiragino Mincho ProN","Yu Mincho",serif;
-  --bar:#3a74d0;
+  --bar:#3a6fc0;
 }
 [data-theme="dark"]{
-  --bg:#141518; --surface:#1f2024; --surface2:#26272c; --ink:#ebebee; --ink2:#b9bac0; --muted:#85868d; --line:#34353b;
-  --accent:#6ea0f0; --accent-ink:#0d1a2e; --accent-soft:#1f2b40;
-  --new:#7aa8f5; --learn:#f07b72; --rev:#5cc489;
-  --again:#f07b72; --hard:#a0a4ab; --good:#5cc489; --easy:#7aa8f5;
-  --cloze:#7aa8f5; --shadow:0 1px 2px rgba(0,0,0,.3),0 4px 16px rgba(0,0,0,.25);
-  --bar:#6c9ce8;
+  --bg:#121418; --surface:#1b1e24; --surface2:#22262d; --ink:#e9ecf1; --ink2:#b5bcc7; --muted:#808894; --line:#31363f;
+  --accent:#86a9e6; --accent-ink:#0d1a2e; --accent-soft:#1e2a3d;
+  --new:#86a9e6; --learn:#f08a6c; --rev:#63c08f;
+  --again:#f07b72; --hard:#a0a7b1; --good:#63c08f; --easy:#86a9e6;
+  --gold:#e2b457; --gold-soft:#2e2717; --slate:#9aa5b5;
+  --cloze:#86a9e6; --shadow:0 1px 2px rgba(0,0,0,.3),0 6px 18px rgba(0,0,0,.25);
+  --bar:#7a9fe0;
 }
 *{box-sizing:border-box}
 html,body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--f-body);font-size:15px;line-height:1.6}
@@ -211,8 +214,10 @@ pre.preview{background:var(--surface2);border:1px solid var(--line);border-radiu
 </header>
 <main id="view"></main>
 <div class="tip" id="tip"></div>
-<script src="pixel.js?v=20261207d"></script>
-<script src="game.js?v=20261207d"></script>
+<script src="icons.js?v=20261207e"></script>
+<script src="souvenir-art.js?v=20261207e"></script>
+<script src="pixel.js?v=20261207e"></script>
+<script src="game.js?v=20261207e"></script>
 <script>
 "use strict";
 /* ============================================================
@@ -979,6 +984,14 @@ function mergeKioku(local, remote){
 
   out.nextPos = Math.max(newer.nextPos || 1, older.nextPos || 1);
 
+  // ペット・計画・ゲーム・表示の設定は丸ごと1つなので、ふつうは新しく保存したほうを使う。ただしデータの無い端末
+  // （初めて開いたブラウザなど）が先に保存時刻だけ進めると、まっさらな状態で上書きしてしまう（2026/12/7 に実際に起きた）。
+  // そこで「中身のあるほう」を残す：カードの無いコピーは使わない／ペットは解いた回数の多いほう／ゲームは遊んだ量の多いほう
+  const isEmpty = s => !Object.keys(s.notes || {}).length;
+  if (isEmpty(newer) && !isEmpty(older)) for (const k of ["game", "pl", "conf"]) if (older[k]) out[k] = clone(older[k]);
+  const petScore = g => g && g.started ? 1 + (g.stats?.cards || 0) : 0;
+  if (petScore(older.game) > petScore(out.game)) out.game = clone(older.game);
+
   // today's counters (new / review per deck): on the same day, take the larger count
   if (older.today && out.today && older.today.day === out.today.day){
     for (const [did, d] of Object.entries(older.today.decks || {})){
@@ -1009,6 +1022,15 @@ function mergeKioku(local, remote){
     for (const m of [...(pa.mocks || []), ...(pb.mocks || [])]) if (m && !tomb.has(m.id) && !mocks.has(m.id)) mocks.set(m.id, clone(m));
     plOut.mocks = [...mocks.values()].sort((x, y) => String(x.date).localeCompare(String(y.date)) || String(x.id).localeCompare(String(y.id)));
     if (pa.importedOld || pb.importedOld) plOut.importedOld = Math.max(pa.importedOld || 0, pb.importedOld || 0);
+  }
+  // 計画とゲーム（S.pl の中）も、まっさらなコピーで上書きしない（上の「中身のあるほう」と同じ考え方）
+  if (out.pl && older.pl){
+    const arcScore = a => a ? (a.spent || 0) + Object.keys(a.yomi?.dex || {}).length + (a.yomi?.runs || 0) + (a.stats?.slot?.runs || 0) + (a.stats?.poker?.runs || 0) : 0;
+    const src = isEmpty(newer) && !isEmpty(older) ? older.pl : null;
+    if (src){ for (const k of Object.keys(src)) if (k !== "logs" && k !== "tomb") out.pl[k] = clone(src[k]); }
+    if (arcScore(older.pl.arc) > arcScore(out.pl.arc)) out.pl.arc = clone(older.pl.arc);
+    if (!out.pl.setupKj && older.pl.setupKj){ out.pl.settings = clone(older.pl.settings); out.pl.setupKj = older.pl.setupKj; }
+    out.pl.reports = Object.assign({}, clone(older.pl.reports || {}), out.pl.reports || {});
   }
   out.savedAt = Math.max(newer.savedAt || 0, older.savedAt || 0);
   return migrate(out);
@@ -1423,7 +1445,7 @@ let UI_SHOW_HIDDEN = false;
 function viewDecks(main){
   const idx = buildIndex();
   const total = Object.keys(S.cards).length;
-  if (window.Game){ try { const gp = Game.homePanel(); if (gp) main.append(gp); } catch(e){ console.warn(e); } }
+  if (window.Game){ try { const gp = Game.compactPanel ? Game.compactPanel() : Game.homePanel(); if (gp) main.append(gp); } catch(e){ console.warn(e); } } // 学習ページはペットの小さな帯（全部はペットのページ）
   const wrap = h("div", { class: "panel" });
   const head = h("div", { class: "row", style: "margin-bottom:8px" }, h("h1", { style: "margin:0" }, "デッキ"), h("div", { class: "spacer" }),
     h("button", { class: "btn", onclick: createDeck }, "＋ デッキ作成"),
@@ -1638,7 +1660,7 @@ function renderStudyCard(showAnswer){
   const note = S.notes[card.nid];
   const c = deckCounts(session.did, buildIndex());
   const cur = card.queue === 0 ? "n" : card.queue === 1 ? "l" : "r";
-  const counts = session.only ? h("div", { class: "counts" }, h("span", { class: "r cur" }, `🔁 ${session.onlyLabel} あと ${onlyLeft()} / ${session.only.size}`)) : h("div", { class: "counts" },
+  const counts = session.only ? h("div", { class: "counts" }, h("span", { class: "r cur" }, `${session.onlyLabel} あと ${onlyLeft()} / ${session.only.size}`)) : h("div", { class: "counts" },
     h("span", { class: "n" + (cur === "n" ? " cur" : "") }, String(c.n)), " + ",
     h("span", { class: "l" + (cur === "l" ? " cur" : "") }, String(c.l)), " + ",
     h("span", { class: "r" + (cur === "r" ? " cur" : "") }, String(c.r)));
@@ -2002,7 +2024,7 @@ function buildEditor({ type, fields = [], tags = [], did, isNew, noteId, io }){
     tbtn("x²", "上付き", () => exec("superscript")), tbtn("x₂", "下付き", () => exec("subscript")), colorIn,
     tbtn("⌫", "書式をクリア", () => exec("removeFormat")), h("span", { class: "sep" }),
     tbtn("• ", "箇条書き", () => exec("insertUnorderedList")), tbtn("1.", "番号付きリスト", () => exec("insertOrderedList")), h("span", { class: "sep" }),
-    tbtn("🖼", "画像を挿入（貼り付け・ドラッグも可）", () => fileIn.click()), tbtn("[…]", "穴埋め (Ctrl+Shift+C)", () => cloze(false), "font-weight:700;color:var(--cloze)"),
+    tbtn(ICO("image", 16), "画像を挿入（貼り付け・ドラッグも可）", () => fileIn.click()), tbtn("[…]", "穴埋め (Ctrl+Shift+C)", () => cloze(false), "font-weight:700;color:var(--cloze)"),
     tbtn("[…]=", "同じ番号で穴埋め (Ctrl+Alt+Shift+C)", () => cloze(true), "color:var(--cloze)"),
     tbtn("</>", "HTMLを編集", () => editHTML()), fileIn);
   const editHTML = async () => {
@@ -2746,25 +2768,25 @@ loadLocalDB().then(v => {
 }).catch(e => { console.warn(e); StateDB.ready = true; }).finally(initCloud);
 if ("serviceWorker" in navigator && location.protocol === "https:") navigator.serviceWorker.register("service-worker.js").catch(() => {});
 </script>
-<script src="qbank.js?v=20261207d"></script>
-<script src="planner.js?v=20261207d"></script>
-<script src="ability.js?v=20261207d"></script>
-<script src="progress.js?v=20261207d"></script>
-<script src="hospital.js?v=20261207d"></script>
-<script src="arcade-core.js?v=20261207d"></script>
-<script src="arcade-art.js?v=20261207d"></script>
-<script src="yomi-core.js?v=20261207d"></script>
-<script src="yomi-art-data.js?v=20261207d"></script>
-<script src="yomi-art.js?v=20261207d"></script>
-<script src="arcade.js?v=20261207d"></script>
-<script src="yomi.js?v=20261207d"></script>
-<script src="pet-extra.js?v=20261207d"></script>
-<script src="stats-extra.js?v=20261207d"></script>
-<script src="flow.js?v=20261207d"></script>
-<script src="roadmap.js?v=20261207d"></script>
-<script src="ui-nav.js?v=20261207d"></script>
-<script src="ui-motion.js?v=20261207d"></script>
-<script src="ui-sidebar.js?v=20261207d"></script>
-<script src="ui-more.js?v=20261207d"></script>
+<script src="qbank.js?v=20261207e"></script>
+<script src="planner.js?v=20261207e"></script>
+<script src="ability.js?v=20261207e"></script>
+<script src="progress.js?v=20261207e"></script>
+<script src="hospital.js?v=20261207e"></script>
+<script src="arcade-core.js?v=20261207e"></script>
+<script src="arcade-art.js?v=20261207e"></script>
+<script src="yomi-core.js?v=20261207e"></script>
+<script src="yomi-art-data.js?v=20261207e"></script>
+<script src="yomi-art.js?v=20261207e"></script>
+<script src="arcade.js?v=20261207e"></script>
+<script src="yomi.js?v=20261207e"></script>
+<script src="pet-extra.js?v=20261207e"></script>
+<script src="stats-extra.js?v=20261207e"></script>
+<script src="flow.js?v=20261207e"></script>
+<script src="roadmap.js?v=20261207e"></script>
+<script src="ui-nav.js?v=20261207e"></script>
+<script src="ui-motion.js?v=20261207e"></script>
+<script src="ui-sidebar.js?v=20261207e"></script>
+<script src="ui-more.js?v=20261207e"></script>
 </body>
 </html>

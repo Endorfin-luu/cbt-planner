@@ -68,7 +68,7 @@ F.nextDeck = () => {
 function memoModal(rot){
   const fr = h("textarea", { rows: "3", placeholder: "例：70代女性、転倒後の大腿骨頸部骨折。Garden分類はどう使い分ける？", style: "width:100%" });
   const bk = h("textarea", { rows: "3", placeholder: "答え（あとで書いてもOK。空なら下書きとして止めておく）", style: "width:100%" });
-  modal({ title: `🏥 症例メモ（${rot.name}）`, body: h("div", {}, h("label", { class: "lbl" }, "見たこと・疑問（カードの表）"), fr, h("label", { class: "lbl", style: "margin-top:8px" }, "答え・調べたこと（カードの裏）"), bk),
+  modal({ title: `症例メモ（${rot.name}）`, body: h("div", {}, h("label", { class: "lbl" }, "見たこと・疑問（カードの表）"), fr, h("label", { class: "lbl", style: "margin-top:8px" }, "答え・調べたこと（カードの裏）"), bk),
     buttons: [{ label: "キャンセル", value: false }, { label: "保存", primary: true, value: true }] }).then(ok => {
     if (!ok || !fr.value.trim()) return;
     const did = ensureDeck("実習メモ::" + rot.name);
@@ -113,7 +113,8 @@ function ghost(){
 }
 F.ghost = ghost;
 function ghostReset(){ const gh = ghost(); const s = S_(); s.ghost = { from: T_(), base: gh ? gh.actual : 0, perDay: s.cardNewDaily }; markDirty(); toast("ゴーストを今日の自分にそろえました"); route(true); }
-const ghostText = gh => gh.diff >= 0 ? `👻 ゴーストより +${gh.diff}枚 先行` : `👻 ゴーストに ${-gh.diff}枚 遅れ`;
+const ghostText = gh => gh.diff >= 0 ? `ゴーストより +${gh.diff}枚 先行` : `ゴーストに ${-gh.diff}枚 遅れ`;
+const H2 = (ic, ...t) => h("h2", { style: "margin:0;display:flex;align-items:center;gap:8px" }, ICO(ic, 22, "h-ic"), ...t);
 
 /* ---------- 苦手だけ解き直す ---------- */
 /** subs: 科名の配列（省略で対象デッキ全体）。最近60日の「もう一度」の回数と失敗回数・今の保持率で並べる */
@@ -162,16 +163,16 @@ function flowPanel(){
   const weakN = weakCards(null, 10).length;
   const sumDone = list.reduce((a, o) => a + (o.left === 0 ? 1 : 0), 0);
   return h("div", { class: "panel" },
-    h("div", { class: "row" }, h("h2", { style: "margin:0" }, "📚 科ごとの流れ"), h("div", { class: "spacer" }),
+    h("div", { class: "row" }, H2("route", "科ごとの流れ"), h("div", { class: "spacer" }),
       h("span", { class: "small muted" }, `記述を終えた科 ${sumDone}/${list.length}`)),
     gh ? h("div", { class: "fl-ghost " + (gh.diff >= 0 ? "ahead" : "behind") },
-      h("span", {}, ghostText(gh)), h("span", { class: "muted small" }, `毎日${gh.g.perDay}枚ペースの自分（${plMD(gh.g.from)}〜）は ${gh.expect}枚・いまの自分は ${gh.actual}枚`),
+      h("span", { style: "display:inline-flex;align-items:center;gap:6px" }, ICO("ghost", 18), ghostText(gh)), h("span", { class: "muted small" }, `毎日${gh.g.perDay}枚ペースの自分（${plMD(gh.g.from)}〜）は ${gh.expect}枚・いまの自分は ${gh.actual}枚`),
       h("button", { class: "btn sm", title: "ゴーストを今日の自分にそろえて、ここから毎日ノルマ分ずつ進む", onclick: ghostReset }, "そろえる")) : null,
     h("p", { class: "muted small", style: "margin:8px 0 4px" }, "記述を全部はじめた科は、同じ科の QB 分野別へ。QB が終わったら「完了」。"),
     ...main.map(o => subRow(o, { hl: o.stage === "qb" })),
     h("div", { class: "row", style: "margin-top:10px;gap:8px;flex-wrap:wrap" },
-      h("button", { class: "btn sm", disabled: !weakN, onclick: () => F.startWeak(null) }, `🔁 苦手${weakN}枚を解き直す`), h("div", { class: "spacer" }),
-      h("button", { class: "btn sm", onclick: () => F.board && F.board() }, "🗂 科の順番ボード"), tog),
+      h("button", { class: "btn sm", disabled: !weakN, onclick: () => F.startWeak(null) }, ICO("repeat", 15), ` 苦手${weakN}枚を解き直す`), h("div", { class: "spacer" }),
+      h("button", { class: "btn sm", onclick: () => F.board && F.board() }, ICO("board", 15), " 科の順番ボード"), tog),
     all);
 }
 function rotPanel(){
@@ -180,21 +181,21 @@ function rotPanel(){
     const n = nextRot(T); if (!n) return null;
     const dd = plDiff(T, n.from); if (dd > 21) return null;
     const left = subjects().filter(o => n.subjects.includes(o.sub)).reduce((a, o) => a + o.left, 0);
-    return h("div", { class: "panel", style: "padding:12px 16px" }, h("div", { class: "small" }, `📅 あと${dd}日（${plMD(n.from)}）から ${n.name} の実習。${left ? `それまでに ${n.subjects.join("・")} の記述 残り${left}枚（1日 ${Math.ceil(left / Math.max(1, dd))}枚）` : "記述はもう全部はじめています 👍"}`));
+    return h("div", { class: "panel", style: "padding:12px 16px" }, h("div", { class: "small", style: "display:flex;gap:8px;align-items:center" }, ICO("calendar", 18), `あと${dd}日（${plMD(n.from)}）から ${n.name} の実習。${left ? `それまでに ${n.subjects.join("・")} の記述 残り${left}枚（1日 ${Math.ceil(left / Math.max(1, dd))}枚）` : "記述はもう全部はじめています 👍"}`));
   }
   const subs = subjects().filter(o => r.subjects.includes(o.sub));
   const dr = drafts().filter(n => n.tags.includes(r.name));
   const kd = subDeckWithNew(r.subjects);
   const ch = subs.find(o => o.ch)?.ch;
   return h("div", { class: "panel fl-rot" },
-    h("div", { class: "row" }, h("h2", { style: "margin:0" }, `🏥 実習中：${r.name}`), h("div", { class: "spacer" }), h("span", { class: "small muted" }, `〜${plMD(r.to)}（あと${plDiff(T, r.to) + 1}日）`)),
+    h("div", { class: "row" }, H2("hospital", `実習中：${r.name}`), h("div", { class: "spacer" }), h("span", { class: "small muted" }, `〜${plMD(r.to)}（あと${plDiff(T, r.to) + 1}日）`)),
     h("p", { class: "muted small", style: "margin:6px 0" }, "この期間は「学習 →」がこの科の記述から始まります。見た症例はその日のうちにメモ → カードに。"),
     ...subs.map(o => subRow(o)),
     h("div", { class: "row", style: "gap:8px;margin-top:10px;flex-wrap:wrap" },
       kd ? h("button", { class: "btn primary sm", onclick: () => { routeParams.did = kd.id; go("study"); } }, "記述を学習 →") : null,
       ch ? h("button", { class: "btn sm", onclick: () => plOpenChapter("qb", ch) }, `QB ${QB_CH[ch].name} →`) : null,
-      h("button", { class: "btn sm", onclick: () => F.startWeak(r.subjects) }, "🔁 この科の苦手"),
-      h("button", { class: "btn sm", onclick: () => memoModal(r) }, "✏️ 症例メモ")),
+      h("button", { class: "btn sm", onclick: () => F.startWeak(r.subjects) }, ICO("repeat", 15), " この科の苦手"),
+      h("button", { class: "btn sm", onclick: () => memoModal(r) }, ICO("memo", 15), " 症例メモ")),
     dr.length ? h("div", { style: "margin-top:10px" }, h("div", { class: "small", style: "font-weight:700;margin-bottom:4px" }, `下書き ${dr.length}件（答えを書くとカードになります）`),
       ...dr.slice(0, 5).map(n => h("div", { class: "fl-draft", onclick: () => finishDraft(n) }, plain(n.f[0]).slice(0, 50)))) : null);
 }
@@ -206,7 +207,7 @@ VIEWS.today = main => {
   try {
     const panels = [rotPanel(), flowPanel()].filter(Boolean);
     if (panels.length){
-      const anchor = [...main.querySelectorAll(".panel")].find(p => /🎯/.test(p.querySelector("h2")?.textContent || "")) || main.querySelector(".panel");
+      const anchor = main.querySelector(".panel.pl-focus") || main.querySelector(".panel");
       if (anchor) anchor.after(...panels); else main.append(...panels);
     }
   } catch(e){ console.warn(e); }
@@ -264,7 +265,7 @@ function reportBody(R){
       tile(`${R.days}/7日`, "勉強した日"), tile(`${R.nNew}枚`, `記述の新規（目安 ${R.quota}枚）`), tile(`${R.n}回`, "カードに答えた"),
       tile(fmtDur(R.time), "学習時間"), tile(R.n ? Math.round(R.again / R.n * 100) + "%" : "-", "もう一度の割合"), tile(`${R.qb}問`, "QB（記録した分）")),
     top.length ? h("p", { class: "small", style: "margin-top:10px" }, "はじめた科：", top.map(([k, v]) => `${k} ${v}枚`).join("・")) : null,
-    R.ghost != null ? h("p", { class: "small", style: "font-weight:700" }, R.ghost >= 0 ? `👻 ゴーストより +${R.ghost}枚 先行` : `👻 ゴーストに ${-R.ghost}枚 遅れ`) : null,
+    R.ghost != null ? h("p", { class: "small", style: "font-weight:700" }, R.ghost >= 0 ? `ゴーストより +${R.ghost}枚 先行` : `ゴーストに ${-R.ghost}枚 遅れ`) : null,
     h("h3", { style: "margin-top:12px" }, "来週"),
     h("ul", { class: "small", style: "margin:4px 0 0 18px;padding:0" },
       next ? h("li", {}, `記述：${next.sub}（残り ${next.left}枚）`) : null,
@@ -272,7 +273,7 @@ function reportBody(R){
       fs && fs.tot && fs.left && !fs.over ? h("li", {}, `${plMD(fs.f.until)}の重点：残り ${fs.left}枚 → 1日 ${fs.need}枚`) : null,
       nr ? h("li", {}, `${plMD(nr.from)}から ${nr.name} の実習`) : null));
 }
-function showReport(R){ modal({ title: `📮 週間レポート ${plMD(R.mon)}〜${plMD(R.sun)}`, wide: true, body: reportBody(R), buttons: [{ label: "閉じる", primary: true, value: true }] }); }
+function showReport(R){ modal({ title: `週間レポート ${plMD(R.mon)}〜${plMD(R.sun)}`, wide: true, body: reportBody(R), buttons: [{ label: "閉じる", primary: true, value: true }] }); }
 let _repShown = false;
 function maybeReport(){
   if (_repShown) return;
@@ -310,9 +311,9 @@ if (window.Game){
   const oh = Game.homePanel;
   Game.homePanel = function(){
     const panel = oh(); try { const gh = ghost(); const mini = panel && panel.querySelector(".gx-mini");
-      if (gh && mini) mini.append(h("div", { class: "fl-gh-mini " + (gh.diff >= 0 ? "ahead" : "behind") }, ghostText(gh)));
+      if (gh && mini) mini.append(h("div", { class: "fl-gh-mini " + (gh.diff >= 0 ? "ahead" : "behind") }, ICO("ghost", 14), " ", ghostText(gh)));
       const r = activeRot(); const btns = panel && panel.querySelector(".gbtns");
-      if (r && btns) btns.append(h("button", { class: "gbtn", onclick: () => memoModal(r) }, "✏️", "症例メモ"));
+      if (r && btns) btns.append(h("button", { class: "gbtn", onclick: () => memoModal(r) }, ICO("memo", 16), "症例メモ"));
     } catch(e){}
     return panel;
   };

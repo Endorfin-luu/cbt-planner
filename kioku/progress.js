@@ -157,7 +157,7 @@ function viewProgress(main){
   if (next){
     const span = next - prev, p = (kn - prev) / span * 100;
     hero.append(h("div", { class: "pg-ms", style: "margin-top:16px" },
-      h("div", { class: "row small", style: "justify-content:space-between" }, h("span", {}, `🎯 次の目標 ${next.toLocaleString()} 枚`), h("span", { class: "muted" }, `あと ${(next - kn).toLocaleString()} 枚`)),
+      h("div", { class: "row small", style: "justify-content:space-between" }, h("span", {}, `次の目標 ${next.toLocaleString()} 枚`), h("span", { class: "muted" }, `あと ${(next - kn).toLocaleString()} 枚`)),
       h("div", { class: "pg-gauge thin" }, p > 0 ? h("i", { style: `width:${p}%;background:var(--accent)` }) : null)));
   }
   main.append(hero);

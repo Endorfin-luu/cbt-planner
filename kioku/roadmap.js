@@ -67,7 +67,7 @@ function timeline(list){
   for (const p of ph){
     const a = plAdd(s.examDate, -Math.round(Math.min(p.from, 40) * 30.44)), b = plAdd(s.examDate, -Math.round(Math.max(p.to, -1.5) * 30.44));
     const l = x(a), r = x(b); if (r <= 0) continue;
-    track.append(h("div", { class: "rm-band rm-" + p.k, style: `left:${l * 100}%;width:${(r - l) * 100}%`, title: p.name }, h("span", {}, p.name.split(" ")[1])));
+    track.append(h("div", { class: "rm-band rm-" + p.k, style: `left:${l * 100}%;width:${(r - l) * 100}%`, title: p.name }, h("span", {}, p.name.replace(/^\S+\s/, ""))));
   }
   // 年の区切り
   for (let y = plParse(T).getFullYear() + 1; y <= plParse(s.examDate).getFullYear(); y++){
@@ -144,7 +144,7 @@ function panel(){
   const addEv = (name, date) => { (s.events ||= []).push({ name, date }); markDirty(); route(true); };
   const evName = h("input", { type: "text", placeholder: "予定の名前", style: "width:150px" }), evDate = h("input", { type: "date" });
   return h("div", { class: "panel", id: "rm" },
-    h("div", { class: "row" }, h("h2", { style: "margin:0" }, "🗓 国試までのロードマップ"), h("div", { class: "spacer" }),
+    h("div", { class: "row" }, h("h2", { style: "margin:0;display:flex;align-items:center;gap:8px" }, ICO("calendar", 22, "h-ic"), "国試までのロードマップ"), h("div", { class: "spacer" }),
       h("span", { class: "small" }, `第123回まで `, h("b", { style: "font-size:1.2rem" }, String(Math.max(0, left))), " 日")),
     h("p", { class: "muted small", style: "margin:4px 0 10px" }, `本番は ${ymdFull(s.examDate)}・${md(plAdd(s.examDate, 1))} と予想（120回 2026/2/7・8、121回 2027/2/6・7 と同じ「2月最初の土日」）。公式の発表は前年の7月ごろなので、出たら下の「計画の設定」で直してください。計画の印（青）は時間軸の上でドラッグして日付を変えられます。`),
     timeline(list),

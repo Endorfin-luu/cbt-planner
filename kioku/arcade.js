@@ -427,7 +427,7 @@ function viewArcade(main){
   main.append(wrap);
   arcRenderBody(body);
   // 前の病院
-  const old = h("details", { class: "panel ax-old" }, h("summary", { style: "cursor:pointer;font-weight:700" }, "🏥 前の病院（部門・施設・当直）"));
+  const old = h("details", { class: "panel ax-old" }, h("summary", { style: "cursor:pointer;font-weight:700" }, "前の病院（部門・施設・当直）"));
   let done = false;
   old.addEventListener("toggle", () => { if (old.open && !done){ done = true; const d = h("div", { class: "pl-stack", style: "margin-top:10px" }); old.append(d); try { viewHospital(d, true); } catch(e){ console.warn(e); d.append(h("p", { class: "muted" }, "読み込めませんでした")); } } });
   if (ARCU.tab !== "yomi") main.append(old);
@@ -938,7 +938,7 @@ function arcStrip(){
   const orig = VIEWS.today;
   VIEWS.today = main => {
     orig(main);
-    try { const stack = main.querySelector(".pl-stack"); const first = stack && [...stack.children].find(e => e.querySelector?.(".pl-qs")); if (first) first.after(arcStrip()); } catch(e){ console.warn(e); }
+    try { const stack = main.querySelector(".pl-stack"); if (stack) stack.append(arcStrip()); } catch(e){ console.warn(e); } // ごほうびは今日の最後に
   };
 }
 VIEWS.hospital = viewArcade;

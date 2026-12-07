@@ -1,7 +1,8 @@
 /* ============================================================
    Kioku — 左のサイドバー（上のタブの置きかえ）
-   - 優先度順に3つのまとまり：毎日やる（今日・学習・問題演習）／計画と記録（計画・記録）／カードとおたのしみ（カード・ゲーム）、下に設定
-   - 統合：記録＝進捗・統計・実力、カード＝追加・閲覧。中では上にサブタブ（下線が滑るマジックライン）
+   - 優先度順に3つのまとまり：勉強（今日・学習・記録・計画）／ごほうび（ペット・ゲーム）／管理（カード管理）、下に設定
+   - 統合：記録＝問題演習（QB の記録）・進捗・統計・実力、カード管理＝閲覧・追加。中では上にサブタブ（下線が滑るマジックライン）
+   - アイコンは icons.js の自作の線画（絵文字は使わない）
    - 非表示・並べ替え：「✎ 編集」で目のボタンで隠す／つかんで同じまとまりの中で並べ替え（持ち上げ・挿入位置の線）。
      初期状態では「実力」（QB の記録から出す実力。QB を Kioku に記録していないあいだは空）を隠す。S.conf.nav に保存（端末間で同期）
    - 13 折りたたみサイドバー：広い画面では「«」でアイコンだけに畳む（端末ごとに保存）
@@ -13,16 +14,17 @@
 "use strict";
 (function(){
 const ITEMS = {
-  today:    { ic: "🏠", name: "今日", views: ["today"] },
-  decks:    { ic: "📚", name: "学習", views: ["decks", "overview", "study"], hint: "デッキ・カードを解く" },
-  drill:    { ic: "📝", name: "問題演習", views: ["drill"], hint: "QB の記録" },
-  plan:     { ic: "🗓", name: "計画", views: ["plan"], hint: "国試までのロードマップ" },
-  records:  { ic: "📊", name: "記録", views: ["progress", "stats", "power"], sub: [["progress", "進捗"], ["stats", "統計"], ["power", "実力"]] },
-  cards:    { ic: "✏️", name: "カード", views: ["add", "browse"], sub: [["browse", "閲覧"], ["add", "追加"]] },
-  hospital: { ic: "🎮", name: "ゲーム", views: ["hospital"] },
-  settings: { ic: "⚙", name: "設定", views: ["settings"] }
+  today:    { ic: "home", name: "今日", views: ["today"] },
+  decks:    { ic: "cards", name: "学習", views: ["decks", "overview", "study"], hint: "デッキのカードを解く" },
+  records:  { ic: "chart", name: "記録", views: ["drill", "progress", "stats", "power"], sub: [["drill", "問題演習"], ["progress", "進捗"], ["stats", "統計"], ["power", "実力"]], hint: "QB の記録と、進み具合・統計" },
+  plan:     { ic: "calendar", name: "計画", views: ["plan"], hint: "国試までのロードマップ" },
+  pet:      { ic: "paw", name: "ペット", views: ["pet"], hint: "ミッション・おでかけ・図鑑" },
+  hospital: { ic: "game", name: "ゲーム", views: ["hospital"], hint: "プレイ券で遊ぶ" },
+  cards:    { ic: "pen", name: "カード管理", views: ["browse", "add"], sub: [["browse", "閲覧"], ["add", "追加"]] },
+  settings: { ic: "gear", name: "設定", views: ["settings"] }
 };
-const SECTIONS = [["daily", "毎日やる", ["today", "decks", "drill"]], ["plan", "計画と記録", ["plan", "records"]], ["more", "カードとおたのしみ", ["cards", "hospital"]]];
+// 優先度順：毎日の勉強 → ごほうび → 管理。問題演習は「記録」の中（QB を解いた記録をつける場所なので）
+const SECTIONS = [["study", "勉強", ["today", "decks", "records", "plan"]], ["fun", "ごほうび", ["pet", "hospital"]], ["admin", "管理", ["cards"]]];
 const FIXED = ["today", "settings"]; // 隠せない
 function conf(){
   const c = (S.conf.nav ||= {});
@@ -50,12 +52,17 @@ const syncEl = document.getElementById("sync");
 function badgeDecks(){
   try { const idx = buildIndex(); let n = 0; for (const d of visibleRootDecks()){ const c = deckCounts(d.id, idx); n += c.n + c.l + c.r; } return n; } catch(e){ return 0; }
 }
+function badgeOf(id){
+  if (id === "decks") return badgeDecks();
+  if (id === "pet") try { return window.Game && Game.claimable ? Game.claimable() : 0; } catch(e){ return 0; }
+  return 0;
+}
 function render(){
   const cur = itemOfView(typeof currentView !== "undefined" ? currentView : "");
   side.innerHTML = "";
   side.append(h("div", { class: "side-hd" },
     h("div", { class: "brand", "data-go": "today" }, h("span", { class: "logo" }, "記"), h("span", { class: "side-txt" }, "Kioku")),
-    h("button", { class: "side-mini-btn", title: "畳む／広げる", onclick: () => { const on = !document.body.classList.contains("side-mini"); document.body.classList.toggle("side-mini", on); store.set("kioku.sideMini", on ? "1" : "0"); setTimeout(place, 260); } }, h("span", {}, "«"))));
+    h("button", { class: "side-mini-btn", "aria-label": "畳む／広げる", title: "畳む／広げる", onclick: () => { const on = !document.body.classList.contains("side-mini"); document.body.classList.toggle("side-mini", on); store.set("kioku.sideMini", on ? "1" : "0"); setTimeout(place, 260); } }, ICO("chevL", 18))));
   const nav = h("nav", { class: "side-nav" });
   const marker = h("span", { class: "side-mark" }); nav.append(marker);
   const itemBtn = id => {
@@ -63,16 +70,16 @@ function render(){
     if (hid && !editing) return null;
     const subs = subsOf(id);
     const b = h("button", { class: "side-it" + (cur === id ? " on" : "") + (hid ? " hid" : ""), "data-id": id, title: it.name + (it.hint ? `（${it.hint}）` : ""),
-      onclick: e => { if (editing) return; closePush(); go(id === "records" || id === "cards" ? (subs[0] || it.sub[0])[0] : id); } },
-      h("span", { class: "side-ic" }, it.ic), h("span", { class: "side-txt" }, it.name),
-      id === "decks" && !editing ? (n => n ? h("span", { class: "side-badge" }, n > 999 ? "999+" : String(n)) : null)(badgeDecks()) : null,
-      editing && !FIXED.includes(id) ? h("span", { class: "side-eye", title: hid ? "表示する" : "隠す", onclick: e => { e.stopPropagation(); toggleHide(id); } }, hid ? "🙈" : "👁") : null,
-      editing ? h("span", { class: "side-grip", title: "つかんで並べ替え" }, "⠿") : null);
+      onclick: e => { if (editing) return; closePush(); go(it.sub ? (subs[0] || it.sub[0])[0] : id); } },
+      h("span", { class: "side-ic" }, ICO(it.ic, 20)), h("span", { class: "side-txt" }, it.name),
+      !editing ? (n => n ? h("span", { class: "side-badge" + (id === "pet" ? " gold" : "") }, n > 999 ? "999+" : String(n)) : null)(badgeOf(id)) : null,
+      editing && !FIXED.includes(id) ? h("span", { class: "side-eye", title: hid ? "表示する" : "隠す", onclick: e => { e.stopPropagation(); toggleHide(id); } }, ICO(hid ? "eyeOff" : "eye", 16)) : null,
+      editing ? h("span", { class: "side-grip", title: "つかんで並べ替え" }, ICO("grip", 16)) : null);
     if (cur === id) b._on = true;
     const wrap = [b];
     // 統合した中身（記録・カード）：編集中はサブ項目の表示／非表示も
     if (editing && it.sub) for (const [v, nm] of it.sub) wrap.push(h("div", { class: "side-sub" + (isHidden(v) ? " hid" : "") }, h("span", { class: "side-txt" }, "└ " + nm),
-      h("span", { class: "side-eye", onclick: () => toggleHide(v) }, isHidden(v) ? "🙈" : "👁")));
+      h("span", { class: "side-eye", onclick: () => toggleHide(v) }, ICO(isHidden(v) ? "eyeOff" : "eye", 15))));
     return wrap;
   };
   for (const [sec, title, ids] of SECTIONS){
@@ -84,7 +91,7 @@ function render(){
   side.append(nav);
   side.append(h("div", { class: "side-ft" },
     ...[itemBtn("settings")].flat().filter(Boolean),
-    h("button", { class: "side-it side-edit" + (editing ? " on" : ""), title: "並べ替え・非表示", onclick: () => { editing = !editing; render(); } }, h("span", { class: "side-ic" }, editing ? "✓" : "✎"), h("span", { class: "side-txt" }, editing ? "編集を終わる" : "並べ替え・非表示")),
+    h("button", { class: "side-it side-edit" + (editing ? " on" : ""), title: "並べ替え・非表示", onclick: () => { editing = !editing; render(); } }, h("span", { class: "side-ic" }, ICO(editing ? "check" : "list", 18)), h("span", { class: "side-txt" }, editing ? "編集を終わる" : "並べ替え・非表示")),
     h("div", { class: "side-sync" })));
   if (editing) enableSort(nav);
   // 同期の表示（#sync そのもの）をサイドバーの下へ移す
@@ -181,8 +188,8 @@ body.side-mini .side{width:var(--side-mini)}
 .side-hd .brand{margin:0;flex:1;min-width:0}
 .side-mini-btn{border:0;background:none;cursor:pointer;width:28px;height:28px;border-radius:7px;color:var(--ink2);font-size:1rem;flex:none}
 .side-mini-btn:hover{background:var(--surface2)}
-.side-mini-btn span{display:inline-block;transition:transform .25s}
-body.side-mini .side-mini-btn span{transform:rotate(180deg)}
+.side-mini-btn .ico{transition:transform .25s}
+body.side-mini .side-mini-btn .ico{transform:rotate(180deg)}
 body.side-mini .side-hd{flex-direction:column;padding:10px 6px}
 .side-nav{position:relative;flex:1;overflow-y:auto;overflow-x:hidden;padding:4px 8px}
 .side-sec{position:relative;margin-bottom:10px}
@@ -193,10 +200,13 @@ body.side-mini .side-st{visibility:hidden;height:8px;padding:0}
 .side-it.on{color:var(--accent);font-weight:700}
 .side-it.hid{opacity:.45}
 .side-it.lift{z-index:3;background:var(--surface);box-shadow:0 8px 20px rgba(0,0,0,.18);transition:none}
-.side-ic{width:24px;text-align:center;font-size:1.05rem;flex:none}
+.side-ic{width:24px;display:flex;justify-content:center;flex:none}
 .side-txt{overflow:hidden;text-overflow:ellipsis;transition:opacity .15s}
 body.side-mini .side-txt{opacity:0;width:0}
 .side-badge{margin-left:auto;font-size:.7rem;font-weight:700;color:#fff;background:var(--accent);border-radius:999px;padding:1px 7px}
+.side-badge.gold{background:var(--gold)}
+.side-sec[data-sec=fun] .side-it.on{color:var(--gold)}
+.side-sec[data-sec=admin] .side-it.on{color:var(--slate)}
 body.side-mini .side-badge{position:absolute;top:3px;right:3px;padding:0 5px;font-size:.6rem}
 .side-mark{position:absolute;left:8px;right:8px;top:0;border-radius:10px;background:var(--accent-soft);transition:transform .3s cubic-bezier(.3,1.3,.5,1),height .3s,opacity .2s;pointer-events:none;z-index:0}
 .side-mark::before{content:"";position:absolute;left:0;top:8px;bottom:8px;width:3px;border-radius:2px;background:var(--accent)}
@@ -235,6 +245,16 @@ body.side-mini .side-sync .sync .txt{display:none}
   body.side-open .side-shade{opacity:1;pointer-events:auto}
   .topbar.hide{transform:translateY(-100%)}
 }
+/* 共通の見た目の調整：見出しのアイコン、ノルマのアイコン、パネル */
+.h-ic{color:var(--accent)}
+.pl-q-ic{color:var(--accent);display:flex;align-items:center;justify-content:center}
+.pl-q-ic.ok{color:var(--good)}
+.panel{border-color:color-mix(in srgb,var(--line) 85%,transparent)}
+.panel h2{letter-spacing:.01em}
+.pl-hero h1{font-size:1.65rem}
+.btn{transition:background .12s,border-color .12s,transform .12s}
+.btn:not(:disabled):active{transform:translateY(1px)}
+.btn.sm{display:inline-flex;align-items:center;gap:4px}
 @media (prefers-reduced-motion: reduce){.side,.side-mark,.subtabs-line,body.has-side main,body.has-side .topbar{transition:none!important}}
 `;
 const st = document.createElement("style"); st.textContent = css; document.head.append(st);
