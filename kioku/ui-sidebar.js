@@ -48,6 +48,10 @@ document.body.classList.add("has-side");
 if (store.get("kioku.sideMini") === "1") document.body.classList.add("side-mini");
 let editing = false;
 const syncEl = document.getElementById("sync");
+// スマホ：サイドバーは閉じているので、同期の状態を上のバーにも点で出す（タップで今すぐ同期）
+const msync = h("button", { class: "msync", "aria-label": "同期の状態", onclick: () => { toast(syncEl?.title || "同期"); if (typeof syncNow === "function") syncNow(); } }, h("span", { class: "dot" }));
+document.querySelector(".topbar")?.append(msync);
+if (syncEl){ const mirror = () => { msync.className = "msync " + syncEl.className.replace(/\bsync\b/, "").trim(); msync.title = syncEl.title; }; mirror(); new MutationObserver(mirror).observe(syncEl, { attributes: true, attributeFilter: ["class", "title"] }); }
 
 function badgeDecks(){
   try { const idx = buildIndex(); let n = 0; for (const d of visibleRootDecks()){ const c = deckCounts(d.id, idx); n += c.n + c.l + c.r; } return n; } catch(e){ return 0; }
@@ -225,6 +229,9 @@ body.side-mini .side-sync .sync .txt{display:none}
 .subtabs button{border:0;background:none;padding:8px 14px;cursor:pointer;color:var(--ink2);font-size:.92rem}
 .subtabs button.on{color:var(--accent);font-weight:700}
 .subtabs-line{position:absolute;left:0;bottom:-1px;height:3px;border-radius:2px;background:var(--accent);transition:transform .3s cubic-bezier(.3,1.3,.5,1),width .3s}
+.msync{display:none;margin-left:auto;border:0;background:none;cursor:pointer;padding:8px;line-height:0}
+.msync .dot{display:block;width:9px;height:9px;border-radius:50%;background:var(--muted)}
+.msync.ok .dot{background:var(--rev)}.msync.err .dot{background:var(--learn);box-shadow:0 0 0 3px color-mix(in srgb,var(--learn) 25%,transparent)}.msync.busy .dot{background:#d89a1d}
 .sburger{display:none;position:relative;width:34px;height:34px;border:0;background:none;cursor:pointer;flex:none}
 .sburger i{position:absolute;left:8px;width:18px;height:2px;border-radius:1px;background:var(--ink);transition:transform .25s,opacity .2s,top .25s}
 .sburger i:nth-child(1){top:11px}.sburger i:nth-child(2){top:16px}.sburger i:nth-child(3){top:21px}
@@ -234,6 +241,7 @@ body.side-mini .side-sync .sync .txt{display:none}
   body.has-side,body.has-side.side-mini{padding-left:0}
   body.has-side .topbar .brand{display:flex}
   .sburger{display:block}
+  .msync{display:block}
   .side,body.side-mini .side{width:var(--side-w);transform:translateX(-100%)}
   body.side-mini .side-txt{opacity:1;width:auto}
   body.side-mini .side-st{visibility:visible;height:24px;padding:6px 10px 4px}
