@@ -214,10 +214,10 @@ pre.preview{background:var(--surface2);border:1px solid var(--line);border-radiu
 </header>
 <main id="view"></main>
 <div class="tip" id="tip"></div>
-<script src="icons.js?v=20261207e"></script>
-<script src="souvenir-art.js?v=20261207e"></script>
-<script src="pixel.js?v=20261207e"></script>
-<script src="game.js?v=20261207e"></script>
+<script src="icons.js?v=20261207g"></script>
+<script src="souvenir-art.js?v=20261207g"></script>
+<script src="pixel.js?v=20261207g"></script>
+<script src="game.js?v=20261207g"></script>
 <script>
 "use strict";
 /* ============================================================
@@ -1140,14 +1140,15 @@ async function remoteLoad(meta){
   for (let attempt = 0; attempt < 3; attempt++){
     const parts = []; let ok = true;
     for (let i=0;i<meta.n;i++){
-      const s = await Store.base.doc("c" + i).get();
+      // サーバーから読む（端末に残った古いキャッシュと混ざると「壊れている」と誤判定して上書きしてしまう）
+      const s = await serverGet(Store.base.doc("c" + i));
       const d = s.exists ? s.data() : null;
       if (!d || d.gen !== meta.gen){ ok = false; break; }
       parts.push(d.s);
     }
     if (ok){ const str = parts.join(""); const json = meta.enc === "gz" ? await gunz(str) : str; Store.prevChunks = meta.n; return JSON.parse(json); }
     await new Promise(r => setTimeout(r, 1500));
-    const m2 = await Store.base.doc("meta").get(); if (m2.exists) meta = m2.data();
+    const m2 = await serverGet(Store.base.doc("meta")); if (m2.exists) meta = m2.data();
   }
   throw new Error("inconsistent");
 }
@@ -1198,11 +1199,15 @@ async function initCloud(){
   return startCloud(db.collection("data/users/" + uid));
 }
 async function startCloud(base){
+  if (Store.starting) return; Store.starting = true;
+  clearTimeout(Store.retryTimer); Store.retryBase = base;
   Store.setStatus("busy", "クラウドを確認中…");
   const timeout = setTimeout(() => Store.setStatus("err", "クラウドに接続できません（このブラウザには保存）"), 10000);
   try {
     Store.base = base; // remoteLoad で使う
-    const m = await base.doc("meta").get();
+    // 最初の確認は必ずサーバーに聞く。電波が弱いときに端末のキャッシュ（古い meta）を読むと
+    // 「もう同期済み」と思いこんで、別の端末で記録した分が出てこなかった（スマホで昨日の演習が見えない原因）
+    const m = await serverGet(base.doc("meta"));
     clearTimeout(timeout);
     if (m.exists){
       const meta = m.data();
@@ -1234,11 +1239,24 @@ async function startCloud(base){
       if (snap.data().gen === Store.syncedGen) return; // our own save, or already merged
       pullRemote();
     }, () => {});
+    Store.retryBase = null; Store.retries = 0;
   } catch(e){
     clearTimeout(timeout); console.warn(e);
-    Store.base = null; Store.ready = false; Store.setStatus("err", "クラウドに接続できません（このブラウザには保存）");
-  }
+    Store.base = null; Store.ready = false; Store.setStatus("err", "クラウドに接続できません（最新ではないかも・このブラウザには保存）");
+    if (!Store.warned){ Store.warned = true; toast("クラウドに接続できません。ほかの端末の記録がまだ出ていないかもしれません（つながったら自動で読み込みます）", 4500); }
+    // あきらめずにつなぎ直す（以前は失敗したらその回はずっとローカルだけだった）
+    Store.retries = (Store.retries || 0) + 1;
+    Store.retryTimer = setTimeout(() => startCloud(base), Math.min(60000, 5000 * Store.retries));
+  } finally { Store.starting = false; }
 }
+/** アプリに戻ってきた・電波が戻ったとき：クラウドに新しい記録がないか確かめる */
+function syncNow(){
+  if (Store.ready) pullRemote();
+  else if (Store.retryBase && !Store.starting) startCloud(Store.retryBase);
+}
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") syncNow(); });
+window.addEventListener("online", syncNow);
+window.addEventListener("focus", () => { if (Date.now() - (Store.lastFocusSync || 0) > 30000){ Store.lastFocusSync = Date.now(); syncNow(); } });
 /** Another device saved: merge its data into ours (our unsaved changes are kept and then saved). */
 async function pullRemote(){
   if (!Store.base || !Store.ready) return;
@@ -2768,25 +2786,25 @@ loadLocalDB().then(v => {
 }).catch(e => { console.warn(e); StateDB.ready = true; }).finally(initCloud);
 if ("serviceWorker" in navigator && location.protocol === "https:") navigator.serviceWorker.register("service-worker.js").catch(() => {});
 </script>
-<script src="qbank.js?v=20261207e"></script>
-<script src="planner.js?v=20261207e"></script>
-<script src="ability.js?v=20261207e"></script>
-<script src="progress.js?v=20261207e"></script>
-<script src="hospital.js?v=20261207e"></script>
-<script src="arcade-core.js?v=20261207e"></script>
-<script src="arcade-art.js?v=20261207e"></script>
-<script src="yomi-core.js?v=20261207e"></script>
-<script src="yomi-art-data.js?v=20261207e"></script>
-<script src="yomi-art.js?v=20261207e"></script>
-<script src="arcade.js?v=20261207e"></script>
-<script src="yomi.js?v=20261207e"></script>
-<script src="pet-extra.js?v=20261207e"></script>
-<script src="stats-extra.js?v=20261207e"></script>
-<script src="flow.js?v=20261207e"></script>
-<script src="roadmap.js?v=20261207e"></script>
-<script src="ui-nav.js?v=20261207e"></script>
-<script src="ui-motion.js?v=20261207e"></script>
-<script src="ui-sidebar.js?v=20261207e"></script>
-<script src="ui-more.js?v=20261207e"></script>
+<script src="qbank.js?v=20261207g"></script>
+<script src="planner.js?v=20261207g"></script>
+<script src="ability.js?v=20261207g"></script>
+<script src="progress.js?v=20261207g"></script>
+<script src="hospital.js?v=20261207g"></script>
+<script src="arcade-core.js?v=20261207g"></script>
+<script src="arcade-art.js?v=20261207g"></script>
+<script src="yomi-core.js?v=20261207g"></script>
+<script src="yomi-art-data.js?v=20261207g"></script>
+<script src="yomi-art.js?v=20261207g"></script>
+<script src="arcade.js?v=20261207g"></script>
+<script src="yomi.js?v=20261207g"></script>
+<script src="pet-extra.js?v=20261207g"></script>
+<script src="stats-extra.js?v=20261207g"></script>
+<script src="flow.js?v=20261207g"></script>
+<script src="roadmap.js?v=20261207g"></script>
+<script src="ui-nav.js?v=20261207g"></script>
+<script src="ui-motion.js?v=20261207g"></script>
+<script src="ui-sidebar.js?v=20261207g"></script>
+<script src="ui-more.js?v=20261207g"></script>
 </body>
 </html>
