@@ -1,4 +1,4 @@
-const CACHE = 'cbt-planner-v1';
+const CACHE = 'cbt-planner-v2';
 const PRECACHE = [
   '/cbt-planner/',
   '/cbt-planner/index.html',
@@ -29,8 +29,11 @@ self.addEventListener('fetch', event => {
   // Supabase API リクエストはキャッシュしない
   if (event.request.url.includes('supabase.co')) return;
 
+  // 自分のファイルはブラウザの HTTP キャッシュ（GitHub Pages は10分）を使わずに毎回確かめる（更新直後の新旧混在を防ぐ）
+  const url = event.request.url, same = url.startsWith(self.location.origin);
+  const req = !same ? event.request : event.request.mode === 'navigate' ? new Request(url, { cache: 'no-cache', credentials: 'same-origin' }) : new Request(event.request, { cache: 'no-cache' });
   event.respondWith(
-    fetch(event.request)
+    fetch(req)
       .then(response => {
         // 成功したレスポンスをキャッシュに更新
         if (response.ok && event.request.method === 'GET') {

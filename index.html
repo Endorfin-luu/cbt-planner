@@ -6087,7 +6087,7 @@ function applyTheme(theme, save = true) {
   if (theme === 'light') {
     html.setAttribute('data-theme', 'light');
   } else {
-    html.removeAttribute('data-theme');
+    html.setAttribute('data-theme', 'dark');   // OS がライトでもダークを選べるように明示する
   }
   if (save) localStorage.setItem('cbt_theme', theme);
   const btn = document.getElementById('themeBtn');
@@ -6906,5 +6906,7 @@ reorderHome();
 setupCollapsibles();
 applyHomePrefs();
 </script>
+<script src="kioku/icons.js?v=20261207f"></script>
+<script src="ui-cbt.js?v=20261207f"></script>
 </body>
 </html>
