@@ -42,6 +42,8 @@ const css = `
 .dprog .pg-gauge{flex:1;min-width:80px}
 .dprog .dn{font-size:.78rem;font-weight:700;font-variant-numeric:tabular-nums;white-space:nowrap;color:var(--ink2)}
 .dprog .dn b{color:var(--ink)}
+/* スマホ：進み具合の行が表を押し広げて、新規・学習中・復習の数字が画面の外に出ていた（12/8） */
+@media(max-width:640px){.dprog{flex-wrap:wrap;gap:2px 6px;margin-left:12px}.dprog .pg-gauge{min-width:40px;flex-basis:100%}.dprog .dn{font-size:.72rem}.decks th,.decks td{padding-left:5px;padding-right:5px}.decks th{white-space:nowrap;font-size:.68rem}}
 .pg-legend{display:flex;flex-wrap:wrap;gap:4px 12px;font-size:.78rem;color:var(--ink2);margin:0 0 8px}
 .pg-legend .sw{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:4px;vertical-align:-1px}
 :root{--pb-m:#1f5fd6;--pb-y:#4f9bf2;--pb-l:#f2a33a;--pb-0:#e6e3db;--pb-edge:rgba(0,0,0,.08);--pb-done:#1f8a5b;--pg-0:#ebe9e3;--pg-1:#c4e5d0;--pg-2:#7cc49a;--pg-3:#1d7f47;--pg-4:#0f5730}
