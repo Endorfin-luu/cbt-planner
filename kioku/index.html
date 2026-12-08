@@ -214,10 +214,10 @@ pre.preview{background:var(--surface2);border:1px solid var(--line);border-radiu
 </header>
 <main id="view"></main>
 <div class="tip" id="tip"></div>
-<script src="icons.js?v=20261209b"></script>
-<script src="souvenir-art.js?v=20261209b"></script>
-<script src="pixel.js?v=20261209b"></script>
-<script src="game.js?v=20261209b"></script>
+<script src="icons.js?v=20261209c"></script>
+<script src="souvenir-art.js?v=20261209c"></script>
+<script src="pixel.js?v=20261209c"></script>
+<script src="game.js?v=20261209c"></script>
 <script>
 "use strict";
 /* ============================================================
@@ -346,7 +346,7 @@ function ensureDeck(name){
   name = name.split("::").map(x => x.trim()).filter(Boolean).join("::") || "デフォルト";
   let d = deckByName(name); if (d) return d.id;
   const p = parentName(name); if (p) ensureDeck(p);
-  const id = rid(); S.decks[id] = { id, name, opts: {}, collapsed: false }; return id;
+  const id = rid(); S.decks[id] = { id, name, opts: {}, collapsed: false, mod: Date.now() }; return id;
 }
 function childrenOf(did){ const n = S.decks[did].name; return Object.values(S.decks).filter(d => parentName(d.name) === n).sort((a,b)=>a.name.localeCompare(b.name,"ja")); }
 function subtreeIds(did){ const n = S.decks[did].name; return new Set(Object.values(S.decks).filter(d => d.name === n || d.name.startsWith(n + "::")).map(d => d.id)); }
@@ -980,7 +980,10 @@ function mergeKioku(local, remote){
 
   // decks: union. A deck created on both devices with the same name is treated as one deck.
   const decks = {};
-  for (const [id, d] of Object.entries(newer.decks || {})) if (!del[id]) decks[id] = clone(d);
+  // 同じデッキが両方にあるときは、名前（階層）を最後に変えたほう（mod が新しいほう）を使う。
+  // 以前は保存の新しい端末のほうを丸ごと使っていたので、PC で階層を直しても、古い並びのままのスマホが
+  // あとから保存すると元に戻ってしまった（12/9）
+  for (const [id, d] of Object.entries(newer.decks || {})) if (!del[id]){ const o = older.decks && older.decks[id]; decks[id] = clone(o && (o.mod || 0) > (d.mod || 0) ? o : d); }
   const deckRemap = {};
   for (const [id, d] of Object.entries(older.decks || {})){
     if (del[id] || decks[id]) continue;
@@ -1600,7 +1603,7 @@ function deckMenu(anchor, d){
     { label: "オプション", run: () => deckOptions(d) },
     { label: "カードを閲覧", run: () => { routeParams.search = `deck:"${d.name}"`; go("browse"); } },
     { label: "CSVで書き出す", run: () => exportCSV(d.id) },
-    ...(!parentName(d.name) ? [{ label: d.hidden ? "表示する" : "非表示にする（カードは残す）", run: () => { if (d.hidden) delete d.hidden; else d.hidden = true; markDirty(); route(true); toast(d.hidden ? `「${d.name}」を非表示にしました。デッキ一覧のいちばん下から戻せます` : "表示しました"); } }] : []),
+    ...(!parentName(d.name) ? [{ label: d.hidden ? "表示する" : "非表示にする（カードは残す）", run: () => { if (d.hidden) delete d.hidden; else d.hidden = true; d.mod = Date.now(); markDirty(); route(true); toast(d.hidden ? `「${d.name}」を非表示にしました。デッキ一覧のいちばん下から戻せます` : "表示しました"); } }] : []),
     { label: "削除", danger: true, run: () => deleteDeck(d) }
   ]);
 }
@@ -1610,7 +1613,8 @@ async function renameDeck(d){
   const nn = name.split("::").map(x=>x.trim()).filter(Boolean).join("::");
   if (deckByName(nn)){ toast("同じ名前のデッキがあります"); return; }
   const old = d.name;
-  for (const x of Object.values(S.decks)) if (x.name === old || x.name.startsWith(old + "::")) x.name = nn + x.name.slice(old.length);
+  const now = Date.now();
+  for (const x of Object.values(S.decks)) if (x.name === old || x.name.startsWith(old + "::")){ x.name = nn + x.name.slice(old.length); x.mod = now; }
   const p = parentName(nn); if (p) ensureDeck(p);
   markDirty(); route(true);
 }
@@ -2898,25 +2902,25 @@ loadLocalDB().then(v => {
 }).catch(e => { console.warn(e); StateDB.ready = true; }).finally(initCloud);
 if ("serviceWorker" in navigator && location.protocol === "https:") navigator.serviceWorker.register("service-worker.js").catch(() => {});
 </script>
-<script src="qbank.js?v=20261209b"></script>
-<script src="planner.js?v=20261209b"></script>
-<script src="ability.js?v=20261209b"></script>
-<script src="progress.js?v=20261209b"></script>
-<script src="hospital.js?v=20261209b"></script>
-<script src="arcade-core.js?v=20261209b"></script>
-<script src="arcade-art.js?v=20261209b"></script>
-<script src="yomi-core.js?v=20261209b"></script>
-<script src="yomi-art-data.js?v=20261209b"></script>
-<script src="yomi-art.js?v=20261209b"></script>
-<script src="arcade.js?v=20261209b"></script>
-<script src="yomi.js?v=20261209b"></script>
-<script src="pet-extra.js?v=20261209b"></script>
-<script src="stats-extra.js?v=20261209b"></script>
-<script src="flow.js?v=20261209b"></script>
-<script src="roadmap.js?v=20261209b"></script>
-<script src="ui-nav.js?v=20261209b"></script>
-<script src="ui-motion.js?v=20261209b"></script>
-<script src="ui-sidebar.js?v=20261209b"></script>
-<script src="ui-more.js?v=20261209b"></script>
+<script src="qbank.js?v=20261209c"></script>
+<script src="planner.js?v=20261209c"></script>
+<script src="ability.js?v=20261209c"></script>
+<script src="progress.js?v=20261209c"></script>
+<script src="hospital.js?v=20261209c"></script>
+<script src="arcade-core.js?v=20261209c"></script>
+<script src="arcade-art.js?v=20261209c"></script>
+<script src="yomi-core.js?v=20261209c"></script>
+<script src="yomi-art-data.js?v=20261209c"></script>
+<script src="yomi-art.js?v=20261209c"></script>
+<script src="arcade.js?v=20261209c"></script>
+<script src="yomi.js?v=20261209c"></script>
+<script src="pet-extra.js?v=20261209c"></script>
+<script src="stats-extra.js?v=20261209c"></script>
+<script src="flow.js?v=20261209c"></script>
+<script src="roadmap.js?v=20261209c"></script>
+<script src="ui-nav.js?v=20261209c"></script>
+<script src="ui-motion.js?v=20261209c"></script>
+<script src="ui-sidebar.js?v=20261209c"></script>
+<script src="ui-more.js?v=20261209c"></script>
 </body>
 </html>

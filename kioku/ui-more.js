@@ -79,7 +79,7 @@ function dragAfter(e0, { onStart, onMove, onEnd, threshold = 8 }){
 /* 12/9：スマホでスクロールしただけで「公衆衛生」などが別のデッキの中に入ってしまっていた。
    → 指（スマホ）ではつかんで動かさない（⋮ →「ほかのデッキの中へ移動…」で移す）。
      マウスでも長押し（0.5秒）してからでないと動かない・離したら確認する・移したあとも「元に戻す」で戻せる */
-function renameTree(oldName, newName){ for (const x of Object.values(S.decks)) if (x.name === oldName || x.name.startsWith(oldName + "::")) x.name = newName + x.name.slice(oldName.length); }
+function renameTree(oldName, newName){ const now = Date.now(); for (const x of Object.values(S.decks)) if (x.name === oldName || x.name.startsWith(oldName + "::")){ x.name = newName + x.name.slice(oldName.length); x.mod = now; } }
 /** ⋮ メニューから：移動先を選んで移す（スマホではこちらだけ。つかんで動かすのは PC のマウスだけ） */
 async function moveDeckDialog(d){
   const sub = subtreeIds(d.id);
