@@ -214,10 +214,10 @@ pre.preview{background:var(--surface2);border:1px solid var(--line);border-radiu
 </header>
 <main id="view"></main>
 <div class="tip" id="tip"></div>
-<script src="icons.js?v=20261209c"></script>
-<script src="souvenir-art.js?v=20261209c"></script>
-<script src="pixel.js?v=20261209c"></script>
-<script src="game.js?v=20261209c"></script>
+<script src="icons.js?v=20261209e"></script>
+<script src="souvenir-art.js?v=20261209e"></script>
+<script src="pixel.js?v=20261209e"></script>
+<script src="game.js?v=20261209e"></script>
 <script>
 "use strict";
 /* ============================================================
@@ -907,8 +907,34 @@ function lostLocal(){ // 保存できなかった：同期済みの印を消し�
   Store.localOk = false;
   try { localStorage.removeItem("kioku-synced-gen"); } catch(e){}
 }
+/* ---------- 変更の印（2026-12-09 点検） ----------
+   2台のデータを合わせるとき、カード・ノート・デッキは mod（最後に変えた時刻）の新しいほうを使う。
+   ところがフラグ・マーク・タグ・カードのデッキ移動・期日設定・一時停止などは mod を更新していなかったので、
+   あとから保存した端末の古い状態に負けて消えることがあった。計画の設定・表示の設定（S.pl / S.conf）は
+   「保存の新しい端末を丸ごと」だったので、さわっていないスマホがあとから保存すると PC の変更が消えた（デッキの階層と同じ問題）。
+   → 保存のたびに前回との違いを調べて、変わったものに今の時刻の印を付ける（S.smod は設定の区画ごとの印）。
+   - 延期（埋める）とその解除は数えない：日付が変わると古い端末でも自動で起きるので、古い状態が勝ってしまう
+   - 設定の区画は、クラウドと同期したあとの変更だけ数える（同期前の古いデータに自動で入る変化で勝たないように） */
+const SECTION_SKIP = new Set(["logs", "tomb", "mocks", "reports", "weekGoals"]);
+function sectionsOf(st){
+  const out = [["conf", st.conf]];
+  if (st.pl) for (const k of Object.keys(st.pl)) if (!SECTION_SKIP.has(k)) out.push(["pl." + k, st.pl[k]]);
+  return out;
+}
+function cardFp(c){ const q = c.queue === -2 ? (c.type === 0 ? 0 : c.type === 2 ? 2 : 1) : c.queue; return `${c.did}|${q}|${c.type}|${c.due}|${c.ivl}|${c.factor}|${c.reps}|${c.lapses}|${c.step}|${c.flag || 0}`; }
+function noteFp(n){ return hash32(JSON.stringify([n.f, n.tags, n.type, n.mid || "", n.io || null])); }
+function stampChanges(){
+  const now = Date.now(), fresh = Store.fpFor !== S, fp = fresh ? { c: new Map(), n: new Map(), d: new Map(), s: new Map() } : Store.fp;
+  const sync = !fresh && Store.ready;
+  for (const c of Object.values(S.cards)){ const f = cardFp(c); if (!fresh){ const o = fp.c.get(c.id); if (o !== undefined && o !== f) c.mod = Math.max((c.mod || 0) + 1, now); } fp.c.set(c.id, f); }
+  for (const n of Object.values(S.notes)){ const f = noteFp(n); if (!fresh){ const o = fp.n.get(n.id); if (o !== undefined && o !== f) n.mod = Math.max((n.mod || 0) + 1, now); } fp.n.set(n.id, f); }
+  for (const d of Object.values(S.decks)){ const f = JSON.stringify({ ...d, mod: 0 }); if (!fresh){ const o = fp.d.get(d.id); if (o !== undefined && o !== f) d.mod = Math.max((d.mod || 0) + 1, now); } fp.d.set(d.id, f); }
+  for (const [k, v] of sectionsOf(S)){ const f = JSON.stringify(v === undefined ? null : v); const o = fp.s.get(k); if (sync && o !== undefined && o !== f) (S.smod ||= {})[k] = now; fp.s.set(k, f); }
+  Store.fp = fp; Store.fpFor = S;
+}
 function saveLocal(){
   if (!StateDB.ready) return; // まだ端末のコピーを読み込み中：起動直後の空データで上書きしない
+  try { stampChanges(); } catch(e){ console.warn(e); }
   const n = noteCount(S);
   if (shrinkBlocked(StateDB.hadNotes, n)){
     console.warn("saveLocal: notes dropped from", StateDB.hadNotes, "to", n, "- not saved");
@@ -1011,7 +1037,10 @@ function mergeKioku(local, remote){
   // note types and images: union (prefer the image entry that is already uploaded)
   out.models = Object.assign({}, clone(older.models || {}), clone(newer.models || {}));
   const media = clone(newer.media || {});
-  for (const [k, m] of Object.entries(older.media || {})) if (!media[k] || (!media[k].id && m.id)) media[k] = clone(m);
+  for (const [k, m] of Object.entries(older.media || {})){
+    if (!media[k] || (!media[k].id && m.id)) media[k] = clone(m);
+    else if (m.up && !media[k].up && media[k].h === m.h) media[k].up = 1; // クラウドに上げ済みの印はどちらかにあれば付ける
+  }
   out.media = media;
 
   out.nextPos = Math.max(newer.nextPos || 1, older.nextPos || 1);
@@ -1064,6 +1093,16 @@ function mergeKioku(local, remote){
     if (!out.pl.setupKj && older.pl.setupKj){ out.pl.settings = clone(older.pl.settings); out.pl.setupKj = older.pl.setupKj; }
     out.pl.reports = Object.assign({}, clone(older.pl.reports || {}), out.pl.reports || {});
   }
+  // 設定の区画（S.conf・S.pl の各項目）：最後に変えた端末のものを使う（印がなければ今までどおり保存の新しいほう）
+  const sm = (st, k) => (st.smod && st.smod[k]) || 0;
+  for (const [k] of [...sectionsOf(older), ...sectionsOf(newer)]){
+    if (sm(older, k) <= sm(newer, k)) continue;
+    if (k === "conf"){ const keepDeck = out.conf && out.conf.lastDeck; out.conf = clone(older.conf); if (keepDeck && out.decks[keepDeck]) out.conf.lastDeck = keepDeck; }
+    else { const kk = k.slice(3); (out.pl ||= {})[kk] = clone(older.pl[kk]); }
+  }
+  if (out.pl && older.pl) for (const k of Object.keys(older.pl)) if (!(k in out.pl)) out.pl[k] = clone(older.pl[k]);
+  if (newer.smod || older.smod){ out.smod = Object.assign({}, older.smod || {}); for (const [k, t] of Object.entries(newer.smod || {})) out.smod[k] = Math.max(out.smod[k] || 0, t); }
+  if (out.conf && !out.decks[out.conf.lastDeck]) out.conf.lastDeck = Object.keys(out.decks)[0];
   out.savedAt = Math.max(newer.savedAt || 0, older.savedAt || 0);
   return migrate(out);
 }
@@ -1084,13 +1123,14 @@ function setSyncedGen(gen){ Store.syncedGen = gen; if (!Store.localOk) return; t
  * @returns {boolean} true if S has something the cloud copy does not (so it must be saved)
  */
 function absorbRemote(remote, meta){
+  try { stampChanges(); } catch(e){ console.warn(e); } // 合わせる前に、この端末の変更に印を付けておく
   remote = migrate(remote);
   const merged = mergeKioku(S, remote);
   const localExtra = contentKey(merged) !== contentKey(remote);
   // 別の端末で消したもの（削除の印つき）でノートが減ったのは正しい減り方：安全装置で止めない
   const lost = Object.keys(S.notes || {}).filter(id => !merged.notes[id]);
   if (lost.length && lost.every(id => merged.del && merged.del[id])) allowShrink();
-  S = merged;
+  S = merged; try { stampChanges(); } catch(e){} // 合わせた状態を「変更なし」の基準にする
   if (localExtra) S.savedAt = Date.now();                 // newer than the cloud copy -> others will load it
   else { S.savedAt = meta.savedAt; Store.lastRemote = meta.savedAt; }
   rollover(); saveLocal();
@@ -1135,6 +1175,7 @@ async function remoteSave(){
     setTimeout(remoteSave, 8000 + Math.random()*4000);
     return;
   }
+  try { stampChanges(); } catch(e){ console.warn(e); }
   const savedAt = S.savedAt;
   if (savedAt <= Store.lastRemote){ Store.saving = false; Store.setStatus("ok", "クラウドに保存済み"); return; } // nothing new after the merge
   try {
@@ -1379,8 +1420,41 @@ async function idbPut(k, v){ const db = await idbOpen(); if (!db) return; return
 function mediaSrc(name){ if (Media.urls.has(name)) return Media.urls.get(name); const m = S.media[name]; return m && m.id ? "/_blob/" + m.id : null; }
 async function mediaUrl(name){
   const s = mediaSrc(name); if (s) return s;
-  const b = await idbGet(name); if (b){ const u = URL.createObjectURL(b); Media.urls.set(name, u); return u; }
+  let b = await idbGet(name);
+  if (!b) b = await fsDownloadMedia(name); // この端末に無い画像は、クラウドから取ってきて端末にも保存する
+  if (b){ const u = URL.createObjectURL(b); Media.urls.set(name, u); return u; }
   return null;
+}
+/* ---------- 画像のクラウド保存（GitHub Pages 版・2026-12-09 点検） ----------
+   画像（Anki から取り込んだ 1,098 枚・145MB）は取り込んだ PC の IndexedDB にしか無く、
+   スマホでは「画像が見つかりません」になり、PC のブラウザのデータが消えると二度と戻らなかった。
+   → 1枚ずつ Firestore に保存する（"m_<内容のハッシュ>_<番号>"・1つの文書は 70 万文字まで、それより大きい画像は分ける）。
+   保存できた画像には S.media[name].up = 1 を付ける（同期で全端末に伝わる）。表示するときに端末に無ければクラウドから取ってくる。 */
+const MEDIA_PART = 700000;
+const fsMedia = () => !!(Store.base && Store.ready && !Store.db && !Media.assets);
+async function fsUploadMedia(name, m){
+  const blob = await idbGet(name); if (!blob) return false;
+  const b64 = toB64(await blob.arrayBuffer());
+  const parts = []; for (let i = 0; i < b64.length; i += MEDIA_PART) parts.push(b64.slice(i, i + MEDIA_PART));
+  if (!parts.length) parts.push("");
+  for (let i = 0; i < parts.length; i++) await withTimeout(Store.base.doc("m_" + m.h + "_" + i).set({ t: m.type, n: parts.length, i, s: parts[i] }), 90000, "media set");
+  return true;
+}
+const mediaLoading = new Map();
+function fsDownloadMedia(name){
+  const m = S.media[name]; if (!m || !m.up || !m.h || !fsMedia()) return Promise.resolve(null);
+  if (mediaLoading.has(name)) return mediaLoading.get(name);
+  const p = (async () => {
+    try {
+      const first = await serverGet(Store.base.doc("m_" + m.h + "_0"), 30000); if (!first.exists) return null;
+      const d0 = first.data(), parts = [d0.s];
+      for (let i = 1; i < d0.n; i++){ const x = await serverGet(Store.base.doc("m_" + m.h + "_" + i), 30000); if (!x.exists) return null; parts.push(x.data().s); }
+      const blob = new Blob([fromB64(parts.join(""))], { type: d0.t || m.type });
+      await idbPut(name, blob); return blob;
+    } catch(e){ console.warn("media download failed", name, e); return null; }
+    finally { mediaLoading.delete(name); }
+  })();
+  mediaLoading.set(name, p); return p;
 }
 async function getMediaBlob(name){
   const b = await idbGet(name); if (b) return b;
@@ -1414,7 +1488,25 @@ async function addMedia(blob, name){
   S.media[name] = { type, size: blob.size, h: hsh };
   return name;
 }
+async function pumpFsMedia(){
+  if (Media.uploading || !fsMedia()) return;
+  Media.uploading = true;
+  let done = 0;
+  const todo = Object.values(S.media).filter(m => !m.up && m.h && (m.ffail || 0) < 3).length;
+  try {
+    for (const [name, m] of Object.entries(S.media)){
+      if (done && done % 10 === 0 && Store.status === "ok") Store.setStatus("ok", `画像をクラウドに保存中… ${done}/${todo}（この画面を開いたままにしておくと続きます）`);
+      if (!fsMedia()) break;
+      if (m.up || !m.h || (m.ffail || 0) >= 3) continue;
+      if (!(await idbGet(name))) continue; // この端末に無い画像は、持っている端末が上げる
+      try { if (await fsUploadMedia(name, m)){ m.up = 1; delete m.ffail; done++; if (done % 20 === 0) markDirty(); } }
+      catch(e){ m.ffail = (m.ffail || 0) + 1; console.warn("media upload failed", name, e); if (e && (e.code === "resource-exhausted" || e.code === "timeout")) await sleep(10000); }
+      await sleep(30);
+    }
+  } finally { Media.uploading = false; if (done){ markDirty(); if (Store.status === "ok") Store.setStatus("ok", "クラウドに保存済み"); } }
+}
 async function pumpUploads(){
+  if (fsMedia()) return pumpFsMedia();
   if (Media.uploading || !Media.assets) return;
   Media.uploading = true;
   try {
@@ -2530,7 +2622,7 @@ async function autoBackupDialog(){
   const bk = migrate(loaded);
   if (S.del) for (const kind of ["cards", "notes", "decks"]) for (const id of Object.keys(bk[kind] || {})) delete S.del[id];
   for (const id of Object.keys(bk.del || {})) if (S.notes[id] || S.cards[id] || S.decks[id]) delete bk.del[id];
-  S = mergeKioku(S, bk); S.savedAt = Date.now(); rollover(); markDirty(); route(true);
+  S = mergeKioku(S, bk); try { stampChanges(); } catch(e){} S.savedAt = Date.now(); rollover(); markDirty(); route(true);
   toast(`戻しました（ノート ${noteCount(S)}）`);
 }
 async function exportBackup(){
@@ -2564,7 +2656,7 @@ async function importBackup(){
     const inBackup = new Set((data.revlog || []).map(r => "r" + r.id + r.cid));
     for (const r of S.revlog) if (!inBackup.has("r" + r.id + r.cid)) keepDel["r" + r.id + r.cid] = now;
     data.del = keepDel;
-    const keep = S.conf; S = migrate(data); S.conf = Object.assign(S.conf, { theme: keep.theme }); for (const m of Object.values(S.media)) { if (mediaData && Object.keys(mediaData).length) delete m.id; } }
+    const keep = S.conf; S = migrate(data); try { stampChanges(); } catch(e){} S.conf = Object.assign(S.conf, { theme: keep.theme }); for (const m of Object.values(S.media)) { if (mediaData && Object.keys(mediaData).length) delete m.id; } }
   else {
     for (const d of Object.values(data.decks || {})){ const ex = deckByName(d.name); if (!ex){ const id = S.decks[d.id] ? rid() : d.id; S.decks[id] = { ...d, id }; } }
     const deckMap = {}; for (const d of Object.values(data.decks || {})) deckMap[d.id] = deckByName(d.name).id;
@@ -2897,30 +2989,30 @@ if (window.matchMedia) matchMedia("(prefers-color-scheme: dark)").addEventListen
 route(true);
 loadLocalDB().then(v => {
   // Use the IndexedDB copy if it is newer than what localStorage had (always, once the data outgrew localStorage).
-  if (v && noteCount(v) && (Store.bootEmpty || (v.savedAt || 0) >= (S.savedAt || 0))){ S = migrate(v); Store.localOk = true; rollover(); route(true); }
+  if (v && noteCount(v) && (Store.bootEmpty || (v.savedAt || 0) >= (S.savedAt || 0))){ S = migrate(v); Store.localOk = true; rollover(); try { stampChanges(); } catch(e){} route(true); }
   else if (StateDB.db && Store.localOk) saveLocal(); // move an old localStorage copy into IndexedDB
 }).catch(e => { console.warn(e); StateDB.ready = true; }).finally(initCloud);
 if ("serviceWorker" in navigator && location.protocol === "https:") navigator.serviceWorker.register("service-worker.js").catch(() => {});
 </script>
-<script src="qbank.js?v=20261209c"></script>
-<script src="planner.js?v=20261209c"></script>
-<script src="ability.js?v=20261209c"></script>
-<script src="progress.js?v=20261209c"></script>
-<script src="hospital.js?v=20261209c"></script>
-<script src="arcade-core.js?v=20261209c"></script>
-<script src="arcade-art.js?v=20261209c"></script>
-<script src="yomi-core.js?v=20261209c"></script>
-<script src="yomi-art-data.js?v=20261209c"></script>
-<script src="yomi-art.js?v=20261209c"></script>
-<script src="arcade.js?v=20261209c"></script>
-<script src="yomi.js?v=20261209c"></script>
-<script src="pet-extra.js?v=20261209c"></script>
-<script src="stats-extra.js?v=20261209c"></script>
-<script src="flow.js?v=20261209c"></script>
-<script src="roadmap.js?v=20261209c"></script>
-<script src="ui-nav.js?v=20261209c"></script>
-<script src="ui-motion.js?v=20261209c"></script>
-<script src="ui-sidebar.js?v=20261209c"></script>
-<script src="ui-more.js?v=20261209c"></script>
+<script src="qbank.js?v=20261209e"></script>
+<script src="planner.js?v=20261209e"></script>
+<script src="ability.js?v=20261209e"></script>
+<script src="progress.js?v=20261209e"></script>
+<script src="hospital.js?v=20261209e"></script>
+<script src="arcade-core.js?v=20261209e"></script>
+<script src="arcade-art.js?v=20261209e"></script>
+<script src="yomi-core.js?v=20261209e"></script>
+<script src="yomi-art-data.js?v=20261209e"></script>
+<script src="yomi-art.js?v=20261209e"></script>
+<script src="arcade.js?v=20261209e"></script>
+<script src="yomi.js?v=20261209e"></script>
+<script src="pet-extra.js?v=20261209e"></script>
+<script src="stats-extra.js?v=20261209e"></script>
+<script src="flow.js?v=20261209e"></script>
+<script src="roadmap.js?v=20261209e"></script>
+<script src="ui-nav.js?v=20261209e"></script>
+<script src="ui-motion.js?v=20261209e"></script>
+<script src="ui-sidebar.js?v=20261209e"></script>
+<script src="ui-more.js?v=20261209e"></script>
 </body>
 </html>
