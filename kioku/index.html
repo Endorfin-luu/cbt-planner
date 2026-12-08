@@ -214,10 +214,10 @@ pre.preview{background:var(--surface2);border:1px solid var(--line);border-radiu
 </header>
 <main id="view"></main>
 <div class="tip" id="tip"></div>
-<script src="icons.js?v=20261208c"></script>
-<script src="souvenir-art.js?v=20261208c"></script>
-<script src="pixel.js?v=20261208c"></script>
-<script src="game.js?v=20261208c"></script>
+<script src="icons.js?v=20261208d"></script>
+<script src="souvenir-art.js?v=20261208d"></script>
+<script src="pixel.js?v=20261208d"></script>
+<script src="game.js?v=20261208d"></script>
 <script>
 "use strict";
 /* ============================================================
@@ -1097,7 +1097,9 @@ function absorbRemote(remote, meta){
 /** Redraw after data from another device came in, without moving the page (not during card study). */
 function rerenderKeepScroll(){ if (currentView === "study") return; const y = window.scrollY; route(true); window.scrollTo(0, y); }
 /** Read a document from the server (Firestore on GitHub Pages). The claude.ai storage has no offline cache. */
-function serverGet(ref){ return Store.db ? ref.get() : ref.get({ source: "server" }); }
+// 時間切れつき：電波が悪いと Firestore の読み込みが返ってこないことがあり、同期が「確認中（橙）」のまま止まっていた（12/8）
+function withTimeout(p, ms, what){ return Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(Object.assign(new Error("timeout: " + what), { code: "timeout" })), ms))]); }
+function serverGet(ref, ms = 20000){ return withTimeout(Store.db ? ref.get() : ref.get({ source: "server" }), ms, "get"); }
 /** True if this device already holds the cloud version `meta`. The synced-gen mark alone is not enough:
  *  if the saved copy was lost or replaced by an empty one (e.g. the data outgrew iPhone's localStorage),
  *  the mark can still match while S has no cards. Trusting it would show an empty app and could overwrite the cloud. */
@@ -1188,10 +1190,14 @@ async function remoteSave(){
   }
 }
 async function loadSet(k, n, gen, enc){
+  // サーバーから読む（端末に残った古いキャッシュと混ざると「壊れている」と誤判定して上書きしてしまう）。
+  // 20個を順番に読むとスマホの回線では1分ほどかかり、その間ずっと古いデータが出ていたので、まとめて同時に読む
+  let done = 0;
+  const show = () => { if (Store.status !== "err") Store.setStatus("busy", `クラウドから読み込み中… ${done}/${n}`); };
+  show();
+  const docs = await Promise.all(Array.from({ length: n }, (_, i) => serverGet(Store.base.doc(k + i), 90000).then(s => { done++; show(); return s; })));
   const parts = [];
-  for (let i=0;i<n;i++){
-    // サーバーから読む（端末に残った古いキャッシュと混ざると「壊れている」と誤判定して上書きしてしまう）
-    const s = await serverGet(Store.base.doc(k + i));
+  for (const s of docs){
     const d = s.exists ? s.data() : null;
     if (!d || d.gen !== gen) return null;
     parts.push(d.s);
@@ -1264,7 +1270,7 @@ async function startCloud(base){
   if (Store.starting) return; Store.starting = true;
   clearTimeout(Store.retryTimer); Store.retryBase = base;
   Store.setStatus("busy", "クラウドを確認中…");
-  const timeout = setTimeout(() => Store.setStatus("err", "クラウドに接続できません（このブラウザには保存）"), 10000);
+  const timeout = setTimeout(() => { if (Store.status === "busy" && /確認中/.test($("#sync")?.title || "")) Store.setStatus("busy", "クラウドを確認中…（電波が弱いかも）"); }, 10000);
   try {
     Store.base = base; // remoteLoad で使う
     // 最初の確認は必ずサーバーに聞く。電波が弱いときに端末のキャッシュ（古い meta）を読むと
@@ -1291,8 +1297,10 @@ async function startCloud(base){
             clearTimeout(Store.retryTimer); Store.retryTimer = setTimeout(() => startCloud(base), 60000);
           }
         } else {
+          const newer = (meta.savedAt || 0) > (S.savedAt || 0);
           const extra = absorbRemote(remote, meta);
           Store.ready = true; route(true);
+          if (newer) toast("ほかの端末の最新の記録を読み込みました");
           if (extra) await remoteSave(); else Store.setStatus("ok", "クラウドと同期済み");
         }
       }
@@ -2889,25 +2897,25 @@ loadLocalDB().then(v => {
 }).catch(e => { console.warn(e); StateDB.ready = true; }).finally(initCloud);
 if ("serviceWorker" in navigator && location.protocol === "https:") navigator.serviceWorker.register("service-worker.js").catch(() => {});
 </script>
-<script src="qbank.js?v=20261208c"></script>
-<script src="planner.js?v=20261208c"></script>
-<script src="ability.js?v=20261208c"></script>
-<script src="progress.js?v=20261208c"></script>
-<script src="hospital.js?v=20261208c"></script>
-<script src="arcade-core.js?v=20261208c"></script>
-<script src="arcade-art.js?v=20261208c"></script>
-<script src="yomi-core.js?v=20261208c"></script>
-<script src="yomi-art-data.js?v=20261208c"></script>
-<script src="yomi-art.js?v=20261208c"></script>
-<script src="arcade.js?v=20261208c"></script>
-<script src="yomi.js?v=20261208c"></script>
-<script src="pet-extra.js?v=20261208c"></script>
-<script src="stats-extra.js?v=20261208c"></script>
-<script src="flow.js?v=20261208c"></script>
-<script src="roadmap.js?v=20261208c"></script>
-<script src="ui-nav.js?v=20261208c"></script>
-<script src="ui-motion.js?v=20261208c"></script>
-<script src="ui-sidebar.js?v=20261208c"></script>
-<script src="ui-more.js?v=20261208c"></script>
+<script src="qbank.js?v=20261208d"></script>
+<script src="planner.js?v=20261208d"></script>
+<script src="ability.js?v=20261208d"></script>
+<script src="progress.js?v=20261208d"></script>
+<script src="hospital.js?v=20261208d"></script>
+<script src="arcade-core.js?v=20261208d"></script>
+<script src="arcade-art.js?v=20261208d"></script>
+<script src="yomi-core.js?v=20261208d"></script>
+<script src="yomi-art-data.js?v=20261208d"></script>
+<script src="yomi-art.js?v=20261208d"></script>
+<script src="arcade.js?v=20261208d"></script>
+<script src="yomi.js?v=20261208d"></script>
+<script src="pet-extra.js?v=20261208d"></script>
+<script src="stats-extra.js?v=20261208d"></script>
+<script src="flow.js?v=20261208d"></script>
+<script src="roadmap.js?v=20261208d"></script>
+<script src="ui-nav.js?v=20261208d"></script>
+<script src="ui-motion.js?v=20261208d"></script>
+<script src="ui-sidebar.js?v=20261208d"></script>
+<script src="ui-more.js?v=20261208d"></script>
 </body>
 </html>
