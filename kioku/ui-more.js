@@ -76,19 +76,59 @@ function dragAfter(e0, { onStart, onMove, onEnd, threshold = 8 }){
 }
 
 /* ================= 15 グループ化：デッキを重ねてサブデッキに ================= */
-function moveDeckInto(d, parent){ // parent: null ならいちばん上へ
+/* 12/9：スマホでスクロールしただけで「公衆衛生」などが別のデッキの中に入ってしまっていた。
+   → 指（スマホ）ではつかんで動かさない（⋮ →「ほかのデッキの中へ移動…」で移す）。
+     マウスでも長押し（0.5秒）してからでないと動かない・離したら確認する・移したあとも「元に戻す」で戻せる */
+function renameTree(oldName, newName){ for (const x of Object.values(S.decks)) if (x.name === oldName || x.name.startsWith(oldName + "::")) x.name = newName + x.name.slice(oldName.length); }
+/** ⋮ メニューから：移動先を選んで移す（スマホではこちらだけ。つかんで動かすのは PC のマウスだけ） */
+async function moveDeckDialog(d){
+  const sub = subtreeIds(d.id);
+  const sel = h("select", { style: "width:100%" }, h("option", { value: "" }, "（いちばん上の階層）"),
+    sortedDecks().filter(x => !sub.has(x.id) && x.name !== parentName(d.name)).map(x => h("option", { value: x.id }, x.name.replace(/::/g, " › "))));
+  const ok = await modal({ title: `「${leafName(d.name)}」を移動`, body: h("div", {}, h("p", { class: "small muted" }, "今の場所：" + d.name.replace(/::/g, " › ")), h("label", { class: "lbl" }, "移動先"), sel),
+    buttons: [{ label: "キャンセル", value: false }, { label: "移動する", primary: true, value: true }] });
+  if (!ok) return;
+  if (!sel.value && !parentName(d.name)) return;
+  moveDeckInto(d, sel.value ? S.decks[sel.value] : null, true);
+}
+window.moveDeckDialog = moveDeckDialog;
+async function moveDeckInto(d, parent, confirmed){ // parent: null ならいちばん上へ
   const old = d.name, nn = (parent ? parent.name + "::" : "") + leafName(old);
   if (nn === old) return;
   if (parent && (parent.name === old || parent.name.startsWith(old + "::"))){ toast("自分の中には入れられません"); return; }
   if (deckByName(nn)){ toast(`「${nn}」はもうあります`); return; }
-  for (const x of Object.values(S.decks)) if (x.name === old || x.name.startsWith(old + "::")) x.name = nn + x.name.slice(old.length);
+  const ok = confirmed || await confirmDlg(parent ? `「${leafName(old)}」を「${leafName(parent.name)}」の中に移しますか？（${old.replace(/::/g, " › ")} → ${nn.replace(/::/g, " › ")}）` : `「${leafName(old)}」をいちばん上の階層に出しますか？`, "移す");
+  if (!ok) return;
+  const did = d.id;
+  renameTree(old, nn);
   if (parent) parent.collapsed = false;
-  markDirty(); route(true); toast(parent ? `「${leafName(old)}」を「${leafName(parent.name)}」の中に入れました` : `「${leafName(old)}」をいちばん上に出しました`);
+  markDirty(); route(true);
+  undoToast(parent ? `「${leafName(old)}」を「${leafName(parent.name)}」の中に移しました` : `「${leafName(old)}」をいちばん上に出しました`, () => {
+    const cur = S.decks[did]; if (!cur) return;
+    if (deckByName(old)){ toast(`「${old}」がもうあるので戻せません`); return; }
+    renameTree(cur.name, old); const p = parentName(old); if (p) ensureDeck(p); markDirty(); route(true); toast("元に戻しました");
+  });
 }
+function undoToast(msg, undo){
+  document.querySelectorAll(".utoast").forEach(x => x.remove());
+  const t = h("div", { class: "utoast" }, h("span", {}, msg), h("button", { onclick: () => { t.remove(); undo(); } }, "元に戻す"));
+  document.body.append(t); setTimeout(() => { t.style.opacity = "0"; setTimeout(() => t.remove(), 300); }, 8000);
+}
+let deckArmed = false;
 document.addEventListener("pointerdown", e => {
   if (typeof currentView === "undefined" || currentView !== "decks" || e.button !== 0) return;
+  // スマホ・タブレット（指・ペン）では、つかんで動かす移動はしない（スクロールのつもりで動いてしまうため）。⋮ →「ほかのデッキの中へ移動…」を使う
+  if (e.pointerType && e.pointerType !== "mouse") return;
   const tr = e.target.closest("table.decks tr[data-did]"); if (!tr || e.target.closest("button,input,.tog")) return;
   const d = S.decks[tr.dataset.did]; if (!d) return;
+  const x0 = e.clientX, y0 = e.clientY;
+  tr.classList.add("dg-press");
+  const early = ev => { if (Math.hypot(ev.clientX - x0, ev.clientY - y0) > 8) stopPress(); };
+  const stopPress = () => { clearTimeout(hold); tr.classList.remove("dg-press"); document.removeEventListener("pointermove", early); document.removeEventListener("pointerup", stopPress); document.removeEventListener("pointercancel", stopPress); };
+  document.addEventListener("pointermove", early); document.addEventListener("pointerup", stopPress); document.addEventListener("pointercancel", stopPress);
+  const hold = setTimeout(() => { stopPress(); deckArmed = true; tr.classList.add("dg-armed"); try { navigator.vibrate && navigator.vibrate(12); } catch(_){} startDeckDrag(e, tr, d); }, 500);
+});
+function startDeckDrag(e, tr, d){
   let g, top, over = null, sv = 0, timer = null, lastEv = null;
   const hit = ev => {
     const el = document.elementFromPoint(ev.clientX, ev.clientY);
@@ -97,21 +137,22 @@ document.addEventListener("pointerdown", e => {
     const target = onTop ? "top" : row && row !== tr ? row : null;
     if (target !== over){ if (over && over !== "top") over.classList.remove("dg-into"); top.classList.toggle("hot", target === "top"); if (target && target !== "top") target.classList.add("dg-into"); over = target; }
   };
+  timer = setInterval(() => { if (sv && lastEv){ window.scrollBy(0, sv); hit(lastEv); } }, 16); // 10 自動スクロール
+  g = startGhost(e, ICO("folder", 15).outerHTML + " " + esc(leafName(d.name)));
+  tr.classList.add("dg-src");
+  top = h("div", { class: "dg-top" }, "ここに離すと、いちばん上の階層へ"); document.body.append(top);
+  requestAnimationFrame(() => top.classList.add("on"));
+  const end = () => { deckArmed = false; tr.classList.remove("dg-armed"); };
   dragAfter(e, {
-    onStart: ev => {
-      timer = setInterval(() => { if (sv && lastEv){ window.scrollBy(0, sv); hit(lastEv); } }, 16); // 10 自動スクロール
-      g = startGhost(ev, ICO("folder", 15).outerHTML + " " + esc(leafName(d.name)));
-      tr.classList.add("dg-src");
-      top = h("div", { class: "dg-top" }, "ここに離すと、いちばん上の階層へ"); document.body.append(top);
-      requestAnimationFrame(() => top.classList.add("on"));
-    },
+    threshold: 0,
+    onStart: () => {},
     onMove: ev => {
       lastEv = ev; fixed(g, ev.clientX + 12, ev.clientY + 8);
       sv = ev.clientY < 90 && ev.clientY > 60 ? -12 : ev.clientY > window.innerHeight - 50 ? 12 : 0;
       hit(ev);
     },
     onEnd: () => {
-      clearInterval(timer);
+      end(); clearInterval(timer);
       tr.classList.remove("dg-src"); top.remove();
       if (over && over !== "top") over.classList.remove("dg-into");
       const r = tr.getBoundingClientRect();
@@ -120,7 +161,16 @@ document.addEventListener("pointerdown", e => {
       backTo(g, r.left + 20, r.top + 6);
     }
   });
-});
+  // 長押ししたまま離したとき（動かさなかった）も片付ける
+  const quit = () => { document.removeEventListener("pointerup", quit); if (!lastEv){ end(); clearInterval(timer); tr.classList.remove("dg-src"); top.remove(); g.remove(); } };
+  document.addEventListener("pointerup", quit);
+}
+css.push(`
+table.decks tr.dg-press td{transition:background .5s}
+table.decks tr.dg-press td{background:color-mix(in srgb,var(--accent) 6%,transparent)}
+table.decks tr.dg-armed td{background:color-mix(in srgb,var(--accent) 12%,transparent)!important}
+.utoast{position:fixed;bottom:22px;left:50%;transform:translateX(-50%);z-index:210;display:flex;align-items:center;gap:12px;background:var(--ink);color:var(--surface);padding:9px 10px 9px 16px;border-radius:10px;font-size:.88rem;box-shadow:var(--shadow);transition:opacity .3s;max-width:calc(100vw - 24px)}
+.utoast button{border:0;border-radius:7px;padding:5px 10px;background:var(--surface);color:var(--ink);font-weight:700;cursor:pointer;white-space:nowrap}`);
 css.push(`
 table.decks{user-select:none;-webkit-user-select:none}
 body.nosel,body.nosel *{user-select:none!important;-webkit-user-select:none!important}
