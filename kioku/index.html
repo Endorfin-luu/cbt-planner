@@ -214,10 +214,10 @@ pre.preview{background:var(--surface2);border:1px solid var(--line);border-radiu
 </header>
 <main id="view"></main>
 <div class="tip" id="tip"></div>
-<script src="icons.js?v=20261208d"></script>
-<script src="souvenir-art.js?v=20261208d"></script>
-<script src="pixel.js?v=20261208d"></script>
-<script src="game.js?v=20261208d"></script>
+<script src="icons.js?v=20261209b"></script>
+<script src="souvenir-art.js?v=20261209b"></script>
+<script src="pixel.js?v=20261209b"></script>
+<script src="game.js?v=20261209b"></script>
 <script>
 "use strict";
 /* ============================================================
@@ -1596,6 +1596,7 @@ function deckMenu(anchor, d){
   popMenu(anchor, [
     { label: "学習する", run: () => { routeParams.did = d.id; go("study"); } },
     { label: "名前を変更", run: () => renameDeck(d) },
+    ...(typeof moveDeckDialog === "function" ? [{ label: "ほかのデッキの中へ移動…", run: () => moveDeckDialog(d) }] : []),
     { label: "オプション", run: () => deckOptions(d) },
     { label: "カードを閲覧", run: () => { routeParams.search = `deck:"${d.name}"`; go("browse"); } },
     { label: "CSVで書き出す", run: () => exportCSV(d.id) },
@@ -2897,25 +2898,25 @@ loadLocalDB().then(v => {
 }).catch(e => { console.warn(e); StateDB.ready = true; }).finally(initCloud);
 if ("serviceWorker" in navigator && location.protocol === "https:") navigator.serviceWorker.register("service-worker.js").catch(() => {});
 </script>
-<script src="qbank.js?v=20261208d"></script>
-<script src="planner.js?v=20261208d"></script>
-<script src="ability.js?v=20261208d"></script>
-<script src="progress.js?v=20261208d"></script>
-<script src="hospital.js?v=20261208d"></script>
-<script src="arcade-core.js?v=20261208d"></script>
-<script src="arcade-art.js?v=20261208d"></script>
-<script src="yomi-core.js?v=20261208d"></script>
-<script src="yomi-art-data.js?v=20261208d"></script>
-<script src="yomi-art.js?v=20261208d"></script>
-<script src="arcade.js?v=20261208d"></script>
-<script src="yomi.js?v=20261208d"></script>
-<script src="pet-extra.js?v=20261208d"></script>
-<script src="stats-extra.js?v=20261208d"></script>
-<script src="flow.js?v=20261208d"></script>
-<script src="roadmap.js?v=20261208d"></script>
-<script src="ui-nav.js?v=20261208d"></script>
-<script src="ui-motion.js?v=20261208d"></script>
-<script src="ui-sidebar.js?v=20261208d"></script>
-<script src="ui-more.js?v=20261208d"></script>
+<script src="qbank.js?v=20261209b"></script>
+<script src="planner.js?v=20261209b"></script>
+<script src="ability.js?v=20261209b"></script>
+<script src="progress.js?v=20261209b"></script>
+<script src="hospital.js?v=20261209b"></script>
+<script src="arcade-core.js?v=20261209b"></script>
+<script src="arcade-art.js?v=20261209b"></script>
+<script src="yomi-core.js?v=20261209b"></script>
+<script src="yomi-art-data.js?v=20261209b"></script>
+<script src="yomi-art.js?v=20261209b"></script>
+<script src="arcade.js?v=20261209b"></script>
+<script src="yomi.js?v=20261209b"></script>
+<script src="pet-extra.js?v=20261209b"></script>
+<script src="stats-extra.js?v=20261209b"></script>
+<script src="flow.js?v=20261209b"></script>
+<script src="roadmap.js?v=20261209b"></script>
+<script src="ui-nav.js?v=20261209b"></script>
+<script src="ui-motion.js?v=20261209b"></script>
+<script src="ui-sidebar.js?v=20261209b"></script>
+<script src="ui-more.js?v=20261209b"></script>
 </body>
 </html>
