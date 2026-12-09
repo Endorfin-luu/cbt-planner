@@ -55,25 +55,58 @@ setTimeout(showDial, 0);
 const edgeL = h("div", { class: "sw-edge l" }, h("span", {}, "もう一度")), edgeR = h("div", { class: "sw-edge r" }, h("span", {}, "普通"));
 document.body.append(edgeL, edgeR);
 const names = { 1: "もう一度", 2: "難しい", 3: "普通", 4: "簡単" };
+// 文字のコピペを邪魔しないためのルール
+//  ・マウス: 文字や画像の上から押したときはスワイプしない（普通に範囲選択できる）。余白から引けばスワイプ
+//  ・タッチ: 長押し（＝文字選択の合図）したらスワイプしない。動き出しのしきい値も大きめ
+//  ・どの入力でも、カード内で文字が選択されたら（選択中なら）スワイプしない
+const selInCard = cb => { const s = window.getSelection(); return !!(s && !s.isCollapsed && s.rangeCount && cb.contains(s.getRangeAt(0).commonAncestorContainer)); };
+const onGlyph = (x, y) => {
+  let node = null, off = 0;
+  if (document.caretPositionFromPoint){ const c = document.caretPositionFromPoint(x, y); if (c){ node = c.offsetNode; off = c.offset; } }
+  else if (document.caretRangeFromPoint){ const r = document.caretRangeFromPoint(x, y); if (r){ node = r.startContainer; off = r.startOffset; } }
+  if (!node || node.nodeType !== 3 || !node.data.trim()) return false;
+  const r = document.createRange();
+  for (const i of [off - 1, off]){
+    if (i < 0 || i >= node.data.length) continue;
+    r.setStart(node, i); r.setEnd(node, i + 1);
+    for (const b of r.getClientRects()) if (x >= b.left - 2 && x <= b.right + 2 && y >= b.top - 2 && y <= b.bottom + 2) return true;
+  }
+  return false;
+};
 document.addEventListener("pointerdown", e => {
   if (typeof currentView === "undefined" || currentView !== "study" || !session.answerShown || !session.current) return;
   const cb = e.target.closest(".cardbox"); if (!cb || e.target.closest("input,textarea,button,a,.kj-ans b,audio,video")) return;
   if (e.button !== 0) return;
-  const x0 = e.clientX, y0 = e.clientY, W = Math.min(window.innerWidth, 900);
+  const mouse = e.pointerType === "mouse";
+  if (selInCard(cb)) return;                                   // 選択中ならまず選択を優先
+  if (mouse && (e.target.closest("img,svg,canvas,table,pre,code") || onGlyph(e.clientX, e.clientY))) return;
+  const x0 = e.clientX, y0 = e.clientY, t0 = performance.now(), W = Math.min(window.innerWidth, 900);
+  const TH = mouse ? 24 : 28, HOLD = 280;
   const right = session.kj && session.kj.rec ? session.kj.rec : 3;
   edgeR.querySelector("span").textContent = names[right] || "普通";
-  let dragging = false, dx = 0;
+  let dragging = false, dx = 0, still = true;
+  const quit = () => { document.removeEventListener("pointermove", move); document.removeEventListener("pointerup", up); document.removeEventListener("pointercancel", up); };
   const move = ev => {
+    if (ev.pointerId !== e.pointerId) return;
     dx = ev.clientX - x0; const dy = ev.clientY - y0;
-    if (!dragging){ if (Math.abs(dx) < 12 || Math.abs(dx) < Math.abs(dy) * 1.3) return; dragging = true; cb.classList.add("sw-lift"); try { cb.setPointerCapture(e.pointerId); } catch(_){} }
+    if (!dragging){
+      if (still && Math.abs(dx) + Math.abs(dy) > 8) still = false;
+      // タッチで長押ししてから動かした＝文字選択。スワイプはこのタッチでは使わない
+      if (!mouse && still && performance.now() - t0 >= HOLD){ quit(); return; }
+      if (selInCard(cb)){ quit(); return; }
+      if (Math.abs(dx) < TH || Math.abs(dx) < Math.abs(dy) * 1.5) return;
+      if (!mouse && performance.now() - t0 >= 600 && Math.abs(dx) < 60){ quit(); return; }  // ゆっくり動かしているのは選択の可能性が高い
+      dragging = true; cb.classList.add("sw-lift"); window.getSelection()?.removeAllRanges(); try { cb.setPointerCapture(e.pointerId); } catch(_){}
+    }
     ev.preventDefault();
     const p = Math.max(-1, Math.min(1, dx / (W * .32)));
     cb.style.transform = `translateX(${dx}px) rotate(${p * 6}deg)`;
     edgeL.style.opacity = String(Math.max(0, -p)); edgeR.style.opacity = String(Math.max(0, p));
     edgeL.classList.toggle("go", p <= -1); edgeR.classList.toggle("go", p >= 1);
   };
-  const up = () => {
-    document.removeEventListener("pointermove", move); document.removeEventListener("pointerup", up); document.removeEventListener("pointercancel", up);
+  const up = ev => {
+    if (ev && ev.pointerId !== e.pointerId) return;
+    quit();
     edgeL.style.opacity = edgeR.style.opacity = "0"; edgeL.classList.remove("go"); edgeR.classList.remove("go");
     if (!dragging) return;
     const p = dx / (W * .32);
