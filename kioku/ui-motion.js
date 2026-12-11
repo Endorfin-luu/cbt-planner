@@ -2,7 +2,8 @@
    Kioku — 手ざわりの改善（UIの動き）
    - スピードダイヤル：右下の＋（押すと×に変わり、ボタンの位置から円が広がって小さなボタンが出る）
        学習を始める／苦手を解き直す／症例メモ（実習中だけ）／QBを記録／今週のレポート
-   - スワイプで答える：答えを出したあと、カードを左へ＝もう一度、右へ＝普通（記述のおすすめがあればそれ）
+   - スワイプで答える（設定でオンにしたときだけ。既定はオフ＝カード内の文字をそのまま選択・コピーできる）：
+       答えを出したあと、カードを左へ＝もう一度、右へ＝普通（記述のおすすめがあればそれ）
        カードは持ち上がって傾き、画面の左右の端（置ける場所）に色が付く。途中で離すと元の位置へ戻る
    - 今日タブの並べ替え：「並べ替え」で欄をつかんで動かせる（持ち上げ・点線のプレースホルダー・挿入位置の線・
        画面の端で自動スクロール・離すと吸着）。順番は端末ごとに S.conf.todayOrder に保存
@@ -60,11 +61,20 @@ const names = { 1: "もう一度", 2: "難しい", 3: "普通", 4: "簡単" };
 //  ・タッチ: 長押し（＝文字選択の合図）したらスワイプしない。動き出しのしきい値も大きめ
 //  ・どの入力でも、カード内で文字が選択されたら（選択中なら）スワイプしない
 const selInCard = cb => { const s = window.getSelection(); return !!(s && !s.isCollapsed && s.rangeCount && cb.contains(s.getRangeAt(0).commonAncestorContainer)); };
-const onGlyph = (x, y) => {
-  let node = null, off = 0;
-  if (document.caretPositionFromPoint){ const c = document.caretPositionFromPoint(x, y); if (c){ node = c.offsetNode; off = c.offset; } }
-  else if (document.caretRangeFromPoint){ const r = document.caretRangeFromPoint(x, y); if (r){ node = r.startContainer; off = r.startOffset; } }
-  if (!node || node.nodeType !== 3 || !node.data.trim()) return false;
+// カードの中身は Shadow DOM の中にあるので、その中の文字まで見に行く
+const caretAt = (x, y, roots) => {
+  if (document.caretPositionFromPoint){
+    let c = null; try { c = document.caretPositionFromPoint(x, y, { shadowRoots: roots }); } catch(_){ c = document.caretPositionFromPoint(x, y); }
+    return c ? [c.offsetNode, c.offset] : null;
+  }
+  if (document.caretRangeFromPoint){ const r = document.caretRangeFromPoint(x, y); return r ? [r.startContainer, r.startOffset] : null; }
+  return null;
+};
+const onGlyph = (x, y, roots) => {
+  const hit = caretAt(x, y, roots); if (!hit) return null;   // null = 判定できない
+  const [node, off] = hit;
+  if (!node || node.nodeType !== 3) return roots.length && node && roots.some(r => r.host === node || r.host.contains(node)) ? null : false;
+  if (!node.data.trim()) return false;
   const r = document.createRange();
   for (const i of [off - 1, off]){
     if (i < 0 || i >= node.data.length) continue;
@@ -74,12 +84,22 @@ const onGlyph = (x, y) => {
   return false;
 };
 document.addEventListener("pointerdown", e => {
+  if (!(typeof S !== "undefined" && S.conf && S.conf.swipe)) return;   // 既定はオフ（設定 → 学習 でオンにできる）
   if (typeof currentView === "undefined" || currentView !== "study" || !session.answerShown || !session.current) return;
   const cb = e.target.closest(".cardbox"); if (!cb || e.target.closest("input,textarea,button,a,.kj-ans b,audio,video")) return;
   if (e.button !== 0) return;
   const mouse = e.pointerType === "mouse";
   if (selInCard(cb)) return;                                   // 選択中ならまず選択を優先
-  if (mouse && (e.target.closest("img,svg,canvas,table,pre,code") || onGlyph(e.clientX, e.clientY))) return;
+  const path = e.composedPath ? e.composedPath() : [e.target];
+  const inner = path[0] && path[0].nodeType === 1 ? path[0] : e.target;
+  if (inner.closest && inner.closest("input,textarea,button,a,audio,video")) return;
+  if (mouse){
+    if (inner.closest && inner.closest("img,svg,canvas,table,pre,code")) return;
+    const roots = [...cb.querySelectorAll("*")].map(n => n.shadowRoot).filter(Boolean);
+    const g = onGlyph(e.clientX, e.clientY, roots);
+    // 文字の上、または判定できないとき（古いブラウザで中身の上を押したとき）はスワイプしない
+    if (g === true || (g === null && inner !== cb)) return;
+  }
   const x0 = e.clientX, y0 = e.clientY, t0 = performance.now(), W = Math.min(window.innerWidth, 900);
   const TH = mouse ? 24 : 28, HOLD = 280;
   const right = session.kj && session.kj.rec ? session.kj.rec : 3;
