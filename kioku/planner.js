@@ -41,6 +41,7 @@ function pl(){
   p.plan.qb ||= [{ due: "2028-03-31", wrongOnly: false }, { due: "2028-09-30", wrongOnly: false }, { due: "2028-12-31", wrongOnly: true }];
   p.plan.kai ||= [{ due: "2029-01-15", wrongOnly: false }];
   p.logs ||= []; p.tomb ||= []; p.weekGoals ||= {};
+  if (!p.dayPlans || typeof p.dayPlans !== "object") p.dayPlans = {};
   if (!p.setupKj) plSetupKijutsu(p);
   return p;
 }
@@ -167,11 +168,86 @@ function plFocusStat(X){
   const next = groups.flatMap(g => g.decks).find(d => { const c = deckCounts(d.id, buildIndex()); return c.n > 0; }) || null;
   return { f, groups, tot, left, days, studyDays, need, pace, n7, nT, next, over: days === 0 };
 }
+/* ---------- 今日使える時間から、新規の枚数を決める ----------
+   S.pl.dayPlans[日付] = { min: 使える分, cap: その日の新規の枚数 }。決めた日は、カードのノルマが cap 枚になり、
+   学習でも新規は cap 枚までしか出ない（復習は今までどおり全部出る）。決めていない日は今までどおり */
+function plDayPlan(d){ const p = S.pl && S.pl.dayPlans; return (p && p[d]) || null; }
+function plNewQuota(d){ const s = pl().settings, dp = plDayPlan(d); return dp ? Math.min(s.cardNewDaily, dp.cap) : s.cardNewDaily; }
+let plCapCache = { key: "", set: null };
+/** index.html の remaining() から呼ばれる：今日の新規をあと何枚出してよいか（決めていない日・対象外のデッキは null） */
+function plDayCap(did){
+  const dp = plDayPlan(plToday()); if (!dp) return null;
+  const root = plCardDeck();
+  let doneN = 0;
+  if (root){
+    const key = root.id + ":" + Object.keys(S.decks).length;
+    if (plCapCache.key !== key) plCapCache = { key, set: subtreeIds(root.id) };
+    if (!plCapCache.set.has(did)) return null;
+    doneN = (S.today.decks[root.id] || {}).n || 0;
+  } else for (const d of rootDecks()) doneN += (S.today.decks[d.id] || {}).n || 0;
+  return Math.max(0, dp.cap - doneN);
+}
+/** 「今日あと何分？」のスライダー。復習を先に全部入れて、残りの時間に入る新規の枚数を出す */
+function plTimeBox(o){
+  const { T, cn, quota, revLeft, perNew, perRev } = o;
+  const P = pl(), dp = plDayPlan(T), quotaLeft = Math.max(0, quota - cn);
+  const fullMin = Math.ceil((quotaLeft * perNew + revLeft * perRev) / 60000);
+  const MAXM = 300, STEP = 15;
+  const start = dp ? dp.min : Math.min(MAXM, Math.max(STEP, Math.ceil(fullMin / STEP) * STEP));
+  const calc = m => {
+    const avail = m * 60000, revT = revLeft * perRev;
+    const fit = avail >= revT ? Math.floor((avail - revT) / perNew) : 0;
+    const nw = Math.min(quotaLeft, fit);
+    return { m, revT, nw, newT: nw * perNew, spare: Math.max(0, avail - revT - nw * perNew), short: Math.max(0, revT - avail) };
+  };
+  const mins = ms => `約${Math.max(1, Math.round(ms / 60000))}分`;
+  const hm = m => m < 60 ? `${m}分` : `${Math.floor(m / 60)}時間${m % 60 ? (m % 60) + "分" : ""}`;
+  const val = h("b", { class: "pl-tb-val" }, hm(start));
+  const out = h("div", { class: "pl-tb-out" });
+  const btn = h("button", { class: "btn sm primary" });
+  const range = h("input", { type: "range", min: "0", max: String(MAXM), step: String(STEP), value: String(start), class: "pl-tb-range", "aria-label": "今日あと使える時間（分）" });
+  const ticks = h("div", { class: "pl-tb-ticks" }, ...[0, 60, 120, 180, 240, 300].map(m => h("span", { style: `left:${m / MAXM * 100}%` }, m ? `${m / 60}h` : "0")));
+  let R = null;
+  const paint = () => {
+    const m = +range.value; R = calc(m);
+    val.textContent = hm(m); val.classList.remove("snap"); void val.offsetWidth; val.classList.add("snap");
+    range.style.setProperty("--p", (m / MAXM * 100) + "%");
+    const bar = h("div", { class: "pl-stk", style: "margin:6px 0 4px" },
+      h("i", { style: `width:${Math.min(100, R.revT / Math.max(1, m * 60000, R.revT) * 100)}%;background:var(--rev)` }),
+      h("i", { style: `width:${R.newT / Math.max(1, m * 60000, R.revT) * 100}%;background:var(--accent)` }));
+    let line;
+    if (R.short > 0) line = `復習 ${revLeft}枚だけで${mins(R.revT)}。今日は新規なしで、復習を先に。入りきらない復習（${mins(R.short)}分）は明日に回ってOK。`;
+    else if (R.nw >= quotaLeft) line = `ノルマどおりできる：復習 ${revLeft}枚（${mins(R.revT)}）＋新規 ${quotaLeft}枚（${mins(R.newT)}）${R.spare >= 60000 ? `。余り${mins(R.spare)}` : ""}`;
+    else line = `復習 ${revLeft}枚（${mins(R.revT)}）を先に → 残りで新規 ${R.nw}枚（${mins(R.newT)}）`;
+    out.replaceChildren(bar, h("div", { class: "small" }, line));
+    const same = dp && dp.cap === cn + R.nw && dp.min === m;
+    if (R.nw >= quotaLeft){ btn.textContent = dp ? "ノルマどおりに戻す" : "ノルマどおりでOK"; btn.disabled = !dp; }
+    else { btn.textContent = same ? "決定ずみ" : `今日は新規 ${cn + R.nw}枚にする`; btn.disabled = !!same; }
+  };
+  btn.onclick = () => {
+    if (!R) return;
+    if (R.nw >= quotaLeft){ delete P.dayPlans[T]; toast("今日の新規はノルマどおりに戻しました"); }
+    else {
+      P.dayPlans[T] = { min: R.m, cap: cn + R.nw };
+      for (const k of Object.keys(P.dayPlans)) if (k < plAdd(T, -60)) delete P.dayPlans[k];   // 古い日は消す
+      toast(`今日の新規は ${cn + R.nw}枚。復習を先にやろう`);
+    }
+    markDirty(); route(true);
+  };
+  range.addEventListener("input", paint);
+  paint();
+  return h("div", { class: "pl-tb" + (dp ? " on" : "") },
+    h("div", { class: "row", style: "gap:8px;align-items:baseline" },
+      h("span", { class: "small" }, dp ? `今日は「あと ${hm(dp.min)}」で新規 ${dp.cap}枚に決めています` : "今日あと何分できる？"), h("div", { class: "spacer" }), val),
+    h("div", { class: "pl-tb-track" }, range, ticks), out,
+    h("div", { class: "row", style: "margin-top:6px" }, h("span", { class: "muted small" }, "時間が少ない日は、新規を減らして復習を0に"), h("div", { class: "spacer" }), btn));
+}
 // 1日の達成判定。QB は最低ライン、カードは新規ノルマ（新規が残っていなければ「その日に復習した」でよい）
 function plDay(X, d){
   const s = pl().settings, q = X.totals[d] || 0, c = X.cards[d] || { n: 0, r: 0, ms: 0 };
   const qOn = s.minDaily > 0, qOK = q >= s.minDaily, cardOn = s.cardNewDaily > 0;
-  const cOK = !cardOn || c.n >= s.cardNewDaily || (X.stock.left === 0 && c.r > 0);
+  const need = plNewQuota(d);   // 時間から決めた日はその枚数（0枚の日は、復習をしていればよい）
+  const cOK = !cardOn || (c.n >= need && (need > 0 || c.r > 0)) || (X.stock.left === 0 && c.r > 0);
   return { q, c, qOn, qOK, cOK, cardOn, ok: qOK && cOK, any: q > 0 || c.r > 0 };
 }
 function plStreak(X){
@@ -299,6 +375,20 @@ const PL_CSS = `
 .pl-q-ic{font-size:1.6rem;width:36px;text-align:center}
 .pl-q-v{font-size:2rem;font-weight:700;line-height:1.1;font-variant-numeric:tabular-nums}
 .pl-q-v small{font-size:.95rem;font-weight:400;color:var(--ink2)}
+.pl-tb{margin-top:10px;padding:10px 12px;border:1px dashed var(--line);border-radius:10px;background:var(--surface2)}
+.pl-tb.on{border-style:solid;border-color:color-mix(in srgb,var(--accent) 50%,var(--line))}
+.pl-tb-val{font-size:1.15rem;font-variant-numeric:tabular-nums;display:inline-block}
+.pl-tb-val.snap{animation:plSnap .18s ease-out}
+@keyframes plSnap{0%{transform:scale(1.18)}100%{transform:scale(1)}}
+.pl-tb-track{position:relative;padding:6px 0 16px}
+.pl-tb-range{width:100%;-webkit-appearance:none;appearance:none;height:8px;border-radius:4px;margin:0;cursor:pointer;
+  background:linear-gradient(90deg,var(--accent) var(--p,50%),var(--line) var(--p,50%))}
+.pl-tb-range::-webkit-slider-thumb{-webkit-appearance:none;width:22px;height:22px;border-radius:50%;background:var(--surface);border:2px solid var(--accent);box-shadow:0 1px 3px rgba(0,0,0,.2);transition:transform .12s,box-shadow .12s}
+.pl-tb-range::-moz-range-thumb{width:20px;height:20px;border-radius:50%;background:var(--surface);border:2px solid var(--accent);box-shadow:0 1px 3px rgba(0,0,0,.2);transition:transform .12s,box-shadow .12s}
+.pl-tb-range:active::-webkit-slider-thumb{transform:scale(1.25) translateY(-2px);box-shadow:0 6px 14px rgba(0,0,0,.25)}
+.pl-tb-range:active::-moz-range-thumb{transform:scale(1.25) translateY(-2px);box-shadow:0 6px 14px rgba(0,0,0,.25)}
+.pl-tb-ticks{position:absolute;left:11px;right:11px;bottom:0;height:14px;font-size:.65rem;color:var(--muted)}
+.pl-tb-ticks span{position:absolute;transform:translateX(-50%)}
 .panel.pl-done{border-color:color-mix(in srgb,var(--good) 60%,var(--line))}
 .pl-stk{display:flex;height:12px;border-radius:6px;background:var(--surface2);border:1px solid var(--line);overflow:hidden;margin:8px 0 6px}
 .pl-stk i{display:block;height:100%}
@@ -377,23 +467,25 @@ function viewToday(main){
   const qRow = !DT.qOn ? null : quotaRow("pen", "QB国試", done, "問", min, qSub, done >= min ? "もっと解く" : "解く →", () => { const sg = plSuggest(idx, T)[0]; if (sg) sg.click(); else go("drill"); }, "var(--accent)");
   let cRow = null;
   if (DT.cardOn){
-    const cn = DT.c.n, cNeed = X.stock.left === 0 ? 0 : s.cardNewDaily;
+    const cn = DT.c.n, cNeed = X.stock.left === 0 ? 0 : plNewQuota(T);
     const cSub = X.stock.left === 0 ? `新規カードはすべて学習済み。復習 ${DT.c.r}回 · 残り ${cLeftRev}枚` : cn >= cNeed ? `ノルマ達成！今日は ${DT.c.r}回答えました · 復習の残り ${cLeftRev}枚` : cNewAllowed === 0 ? `あと ${cNeed - cn}枚ですが、デッキの「新規カード/日」の上限に届いていて今日はもう新規が出ません。デッキの⋮ → オプションで上限をノルマ（${cNeed}枚）以上にしてください。` : `あと ${cNeed - cn}枚 · 復習の残り ${cLeftRev}枚（復習も今日中に0にするのがおすすめ）`;
-    cRow = quotaRow("cards", `カード新規（${cdk ? cdk.name : "すべてのデッキ"}）`, cn, "枚", cNeed || s.cardNewDaily, cSub, cn >= cNeed && !cLeftRev ? "見る" : "学習 →",
+    cRow = quotaRow("cards", `カード新規（${cdk ? cdk.name : "すべてのデッキ"}）`, cn, "枚", X.stock.left === 0 ? s.cardNewDaily : cNeed, cSub, cn >= cNeed && !cLeftRev ? "見る" : "学習 →",
       () => { const fd = (window.Flow && Flow.nextDeck()) || (FS && !FS.over && FS.left && FS.next); if (fd){ routeParams.did = fd.id; go("study"); } else if (cRoot){ routeParams.did = cRoot; go("study"); } else go("decks"); }, "var(--rev)");
     if (X.stock.left === 0 && DT.c.r > 0) cRow.classList.add("ok");
     // 今日の残りの目安（直近30日の自分の時間から）
     if (typeof timeCosts === "function"){
       const newLeft = Math.max(0, Math.min(cNeed - cn, cNewAllowed));
+      const ids = cRoot ? subtreeIds(cRoot) : null;
+      const tc = timeCosts(ids ? S.revlog.filter(r => S.cards[r.cid] && ids.has(S.cards[r.cid].did)) : S.revlog, 30);
+      const perNew = tc.nNew >= 5 ? tc.newCard : 3 * 60000, perRev = tc.nRev >= 5 ? tc.revCard : 60000;
       if (newLeft || cLeftRev){
-        const ids = cRoot ? subtreeIds(cRoot) : null;
-        const tc = timeCosts(ids ? S.revlog.filter(r => S.cards[r.cid] && ids.has(S.cards[r.cid].did)) : S.revlog, 30);
-        const perNew = tc.nNew >= 5 ? tc.newCard : 3 * 60000, perRev = tc.nRev >= 5 ? tc.revCard : 60000;
         const est = newLeft * perNew + cLeftRev * perRev;
         const parts = [newLeft ? `新規 ${newLeft}枚×${fmtDur(perNew)}` : "", cLeftRev ? `復習 ${cLeftRev}枚×${fmtDur(perRev)}` : ""].filter(Boolean).join("＋");
         cRow.append(h("div", { class: "muted small", style: "margin-top:4px", title: "直近30日に、新規1枚・復習1枚にかかった時間の平均から計算" },
           `今日の残りの目安：約${Math.max(1, Math.round(est / 60000))}分（${parts}）`));
       }
+      if (X.stock.left > 0 && (cLeftRev || cn < s.cardNewDaily || plDayPlan(T)))
+        cRow.append(plTimeBox({ T, cn, quota: s.cardNewDaily, revLeft: cLeftRev, perNew, perRev }));
     }
   }
   const allOK = DT.ok, hr = new Date().getHours();
@@ -401,8 +493,8 @@ function viewToday(main){
   if (allOK) msg = "今日のノルマ達成！連続記録はつながりました。";
   else if (!DT.any) msg = hr < 12 ? "まずは片方だけでも始めよう。始めてしまえば続きもできます。" : hr < 20 ? "まだ手つかず。QBとカード、やりやすい方から。" : "今日はあと少し。ノルマだけ終わらせて連続記録をつなげよう。";
   else if (!DT.cardOn) msg = `あと ${min - done}問で今日のノルマです。`;
-  else if (!DT.qOn) msg = `あと ${Math.max(0, s.cardNewDaily - DT.c.n)}枚で今日のノルマです。`;
-  else msg = !DT.qOK && !DT.cOK ? "いい調子。両方そろえば今日も達成です。" : !DT.qOK ? `カードは達成！あとはQBを ${min - done}問。` : `QBは達成！あとはカードを ${Math.max(0, s.cardNewDaily - DT.c.n)}枚。`;
+  else if (!DT.qOn) msg = `あと ${Math.max(0, plNewQuota(T) - DT.c.n)}枚で今日のノルマです。`;
+  else msg = !DT.qOK && !DT.cOK ? "いい調子。両方そろえば今日も達成です。" : !DT.qOK ? `カードは達成！あとはQBを ${min - done}問。` : `QBは達成！あとはカードを ${Math.max(0, plNewQuota(T) - DT.c.n)}枚。`;
   wrap.append(h("div", { class: "panel" + (allOK ? " pl-done" : "") },
     h("div", { class: "row" }, h("h2", { style: "margin:0" }, "今日のノルマ"), h("div", { class: "spacer" }),
       h("span", { class: "small", style: "font-weight:700" + (allOK ? ";color:var(--good)" : "") }, allOK ? "達成 ✓" : `${(DT.qOn && DT.qOK ? 1 : 0) + (DT.cardOn && DT.cOK ? 1 : 0)} / ${(DT.qOn ? 1 : 0) + (DT.cardOn ? 1 : 0)}`)),
