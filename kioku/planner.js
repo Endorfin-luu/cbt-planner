@@ -216,7 +216,7 @@ function plTimeBox(o){
       h("i", { style: `width:${Math.min(100, R.revT / Math.max(1, m * 60000, R.revT) * 100)}%;background:var(--rev)` }),
       h("i", { style: `width:${R.newT / Math.max(1, m * 60000, R.revT) * 100}%;background:var(--accent)` }));
     let line;
-    if (R.short > 0) line = `復習 ${revLeft}枚だけで${mins(R.revT)}。今日は新規なしで、復習を先に。入りきらない復習（${mins(R.short)}分）は明日に回ってOK。`;
+    if (R.short > 0) line = `復習 ${revLeft}枚だけで${mins(R.revT)}。今日は新規なしで、復習を先に。入りきらない復習（${mins(R.short)}）は明日に回ってOK。`;
     else if (R.nw >= quotaLeft) line = `ノルマどおりできる：復習 ${revLeft}枚（${mins(R.revT)}）＋新規 ${quotaLeft}枚（${mins(R.newT)}）${R.spare >= 60000 ? `。余り${mins(R.spare)}` : ""}`;
     else line = `復習 ${revLeft}枚（${mins(R.revT)}）を先に → 残りで新規 ${R.nw}枚（${mins(R.newT)}）`;
     out.replaceChildren(bar, h("div", { class: "small" }, line));
