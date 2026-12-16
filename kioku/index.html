@@ -226,6 +226,8 @@ pre.preview{background:var(--surface2);border:1px solid var(--line);border-radiu
 const $ = (s, r=document) => r.querySelector(s);
 const $$ = (s, r=document) => [...r.querySelectorAll(s)];
 const MIN = 60000, HOUR = 3600000, DAY = 86400000;
+/** 1枚の回答時間の上限。記述カードは1分を超えることが多いので10分まで数える（席を外したまま放置した分は数えない） */
+const MAX_ANSWER_MS = 10 * MIN;
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const rid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
 const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
@@ -757,7 +759,13 @@ function chainOK(card, top, kind){
   for (const id of ancestors(card.did)){ if (remaining(id, kind) <= 0) return false; if (id === top) break; }
   return true;
 }
-const session = { did: null, revSinceNew: 0, undo: [], current: null, shownAt: 0, answerShown: false, typed: "", kj: null };
+const session = { did: null, revSinceNew: 0, undo: [], current: null, shownAt: 0, hiddenAt: 0, answerShown: false, typed: "", kj: null };
+/** 別のタブやアプリに切り替えていた時間は、カードの回答時間に入れない */
+document.addEventListener("visibilitychange", () => {
+  if (!session.shownAt) return;
+  if (document.visibilityState === "hidden") session.hiddenAt = Date.now();
+  else if (session.hiddenAt){ session.shownAt += Date.now() - session.hiddenAt; session.hiddenAt = 0; }
+});
 function getNext(top){
   if (session.only) return onlyNext();
   const now = Date.now(), t = today(), sub = subtreeIds(top);
@@ -821,7 +829,7 @@ function answerCard(card, ease, timeMs){
   }
   delete n.leech;
   S.cards[card.id] = n;
-  S.revlog.push({ id: now, cid: card.id, ease, ivl: n.type === 2 && n.queue !== 1 ? n.ivl : -Math.round(res.ms/1000), lastIvl: card.ivl, factor: n.factor, time: Math.min(60000, timeMs), type: card.type === 0 ? 0 : card.type === 1 ? 0 : card.type === 3 ? 2 : 1 });
+  S.revlog.push({ id: now, cid: card.id, ease, ivl: n.type === 2 && n.queue !== 1 ? n.ivl : -Math.round(res.ms/1000), lastIvl: card.ivl, factor: n.factor, time: Math.max(0, Math.min(MAX_ANSWER_MS, timeMs)), type: card.type === 0 ? 0 : card.type === 1 ? 0 : card.type === 3 ? 2 : 1 });
   const o = opts(card.did);
   if (o.buryNew || o.buryRev){
     for (const sib of cardsOfNote(card.nid)){
@@ -1843,7 +1851,7 @@ function nextCard(){
     if (nd) studyTimer = setInterval(() => { if (getNext(did)) nextCard(); }, 10000);
     return;
   }
-  session.shownAt = Date.now();
+  session.shownAt = Date.now(); session.hiddenAt = 0;
   renderStudyCard(false);
 }
 function renderStudyCard(showAnswer){
@@ -2912,7 +2920,7 @@ async function importApkg(file, { withSched, prefix }, prog){
     if (withSched && tables.has("revlog")){
       for (const [id, cid, ease, ivl, lastIvl, factor, time, type] of q("SELECT id, cid, ease, ivl, lastIvl, factor, time, type FROM revlog")){
         const c2 = cidMap.get(cid); if (!c2 || type > 2 || ease < 1) continue;
-        S.revlog.push({ id, cid: c2, ease, ivl, lastIvl, factor, time: Math.min(60000, time), type });
+        S.revlog.push({ id, cid: c2, ease, ivl, lastIvl, factor, time: Math.min(MAX_ANSWER_MS, time), type });
       }
       S.revlog.sort((a, b) => a.id - b.id);
     }
