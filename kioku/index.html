@@ -214,10 +214,10 @@ pre.preview{background:var(--surface2);border:1px solid var(--line);border-radiu
 </header>
 <main id="view"></main>
 <div class="tip" id="tip"></div>
-<script src="icons.js?v=20261209e"></script>
-<script src="souvenir-art.js?v=20261209e"></script>
-<script src="pixel.js?v=20261209e"></script>
-<script src="game.js?v=20261209e"></script>
+<script src="icons.js?v=20261216a"></script>
+<script src="souvenir-art.js?v=20261216a"></script>
+<script src="pixel.js?v=20261216a"></script>
+<script src="game.js?v=20261216a"></script>
 <script>
 "use strict";
 /* ============================================================
@@ -286,6 +286,44 @@ const fmtDays = d => fmtIvl(d * DAY);
 function fmtDate(ts){ const d = new Date(ts); return `${d.getFullYear()}/${d.getMonth()+1}/${d.getDate()}`; }
 function fmtDateTime(ts){ const d = new Date(ts); return `${fmtDate(ts)} ${String(d.getHours()).padStart(2,"0")}:${String(d.getMinutes()).padStart(2,"0")}`; }
 function fmtDur(ms){ const s = Math.round(ms/1000); if (s < 60) return s + "秒"; const m = Math.floor(s/60); if (m < 60) return m + "分" + (s%60 ? (s%60)+"秒" : ""); return Math.floor(m/60) + "時間" + (m%60) + "分"; }
+/**
+ * 以前は回答時間を60秒で切っていた（2026/12/16 まで）。60秒ちょうどの記録は、ひとつ前の回答からの
+ * 間隔（＝そのカードが表示されていた時間）が10分以内なら、その間隔に直す。直した記録には te:1 を付ける。
+ * どの端末で何回やっても同じ結果になる（同期でぶつからない）。
+ */
+function fixCappedTimes(revlog){
+  if (!revlog || !revlog.length) return;
+  const rs = revlog.slice().sort((a, b) => a.id - b.id);
+  for (let i = 1; i < rs.length; i++){
+    const r = rs[i];
+    if (r.te || r.time !== 60000) continue;
+    const gap = r.id - rs[i - 1].id;
+    if (gap > 60000 && gap <= MAX_ANSWER_MS){ r.time = gap; r.te = 1; }
+  }
+}
+/**
+ * 時間の目安（直近 days 日）。カードごと・日ごとに回答をまとめて、
+ *  first / other … 初めて見たときの1回 / 2回目以降の1回の平均
+ *  newCard … 新しくはじめた日に、そのカード1枚にかかった合計（初見＋その日の学び直し）
+ *  revCard … 復習した日に、そのカード1枚にかかった合計（忘れて学び直した分も入る）
+ */
+function timeCosts(logs, days = 30){
+  const t = today(), seen = new Set(), groups = new Map();
+  let fT = 0, fN = 0, oT = 0, oN = 0;
+  for (const r of logs.slice().sort((a, b) => a.id - b.id)){
+    const isFirst = !seen.has(r.cid); seen.add(r.cid);
+    const d = dayOf(r.id); if (d <= t - days) continue;
+    const ms = r.time || 0;
+    if (isFirst){ fT += ms; fN++; } else { oT += ms; oN++; }
+    const k = r.cid + "@" + d;
+    let g = groups.get(k);
+    if (!g){ g = { kind: isFirst ? "n" : r.type === 1 ? "r" : "", ms: 0 }; groups.set(k, g); }
+    g.ms += ms;
+  }
+  let nT = 0, nN = 0, rT = 0, rN = 0;
+  for (const g of groups.values()){ if (g.kind === "n"){ nT += g.ms; nN++; } else if (g.kind === "r"){ rT += g.ms; rN++; } }
+  return { first: fN ? fT / fN : 0, nFirst: fN, other: oN ? oT / oN : 0, nOther: oN, newCard: nN ? nT / nN : 0, nNew: nN, revCard: rN ? rT / rN : 0, nRev: rN };
+}
 
 /* ============================================================
    状態
@@ -321,6 +359,7 @@ function migrate(s){
   const d = defaultState();
   s.decks ||= d.decks; s.notes ||= {}; s.cards ||= {}; s.revlog ||= []; s.media ||= {}; s.models ||= {}; s.today ||= d.today; s.conf = Object.assign(d.conf, s.conf||{});
   s.nextPos ||= 1;
+  fixCappedTimes(s.revlog);
   // del: deleted ids (cards / notes / decks / revlog) -> deletion time.
   // Needed so that merging with another device does not bring deleted items back.
   s.del ||= {};
@@ -3005,25 +3044,25 @@ loadLocalDB().then(v => {
 }).catch(e => { console.warn(e); StateDB.ready = true; }).finally(initCloud);
 if ("serviceWorker" in navigator && location.protocol === "https:") navigator.serviceWorker.register("service-worker.js").catch(() => {});
 </script>
-<script src="qbank.js?v=20261209e"></script>
-<script src="planner.js?v=20261209e"></script>
-<script src="ability.js?v=20261209e"></script>
-<script src="progress.js?v=20261209e"></script>
-<script src="hospital.js?v=20261209e"></script>
-<script src="arcade-core.js?v=20261209e"></script>
-<script src="arcade-art.js?v=20261209e"></script>
-<script src="yomi-core.js?v=20261209e"></script>
-<script src="yomi-art-data.js?v=20261209e"></script>
-<script src="yomi-art.js?v=20261209e"></script>
-<script src="arcade.js?v=20261209e"></script>
-<script src="yomi.js?v=20261209e"></script>
-<script src="pet-extra.js?v=20261209e"></script>
-<script src="stats-extra.js?v=20261209e"></script>
-<script src="flow.js?v=20261209e"></script>
-<script src="roadmap.js?v=20261209e"></script>
-<script src="ui-nav.js?v=20261209e"></script>
+<script src="qbank.js?v=20261216a"></script>
+<script src="planner.js?v=20261216a"></script>
+<script src="ability.js?v=20261216a"></script>
+<script src="progress.js?v=20261216a"></script>
+<script src="hospital.js?v=20261216a"></script>
+<script src="arcade-core.js?v=20261216a"></script>
+<script src="arcade-art.js?v=20261216a"></script>
+<script src="yomi-core.js?v=20261216a"></script>
+<script src="yomi-art-data.js?v=20261216a"></script>
+<script src="yomi-art.js?v=20261216a"></script>
+<script src="arcade.js?v=20261216a"></script>
+<script src="yomi.js?v=20261216a"></script>
+<script src="pet-extra.js?v=20261216a"></script>
+<script src="stats-extra.js?v=20261216a"></script>
+<script src="flow.js?v=20261216a"></script>
+<script src="roadmap.js?v=20261216a"></script>
+<script src="ui-nav.js?v=20261216a"></script>
 <script src="ui-motion.js?v=20261211a"></script>
-<script src="ui-sidebar.js?v=20261209e"></script>
-<script src="ui-more.js?v=20261209e"></script>
+<script src="ui-sidebar.js?v=20261216a"></script>
+<script src="ui-more.js?v=20261216a"></script>
 </body>
 </html>

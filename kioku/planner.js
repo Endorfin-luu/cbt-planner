@@ -382,6 +382,19 @@ function viewToday(main){
     cRow = quotaRow("cards", `カード新規（${cdk ? cdk.name : "すべてのデッキ"}）`, cn, "枚", cNeed || s.cardNewDaily, cSub, cn >= cNeed && !cLeftRev ? "見る" : "学習 →",
       () => { const fd = (window.Flow && Flow.nextDeck()) || (FS && !FS.over && FS.left && FS.next); if (fd){ routeParams.did = fd.id; go("study"); } else if (cRoot){ routeParams.did = cRoot; go("study"); } else go("decks"); }, "var(--rev)");
     if (X.stock.left === 0 && DT.c.r > 0) cRow.classList.add("ok");
+    // 今日の残りの目安（直近30日の自分の時間から）
+    if (typeof timeCosts === "function"){
+      const newLeft = Math.max(0, Math.min(cNeed - cn, cNewAllowed));
+      if (newLeft || cLeftRev){
+        const ids = cRoot ? subtreeIds(cRoot) : null;
+        const tc = timeCosts(ids ? S.revlog.filter(r => S.cards[r.cid] && ids.has(S.cards[r.cid].did)) : S.revlog, 30);
+        const perNew = tc.nNew >= 5 ? tc.newCard : 3 * 60000, perRev = tc.nRev >= 5 ? tc.revCard : 60000;
+        const est = newLeft * perNew + cLeftRev * perRev;
+        const parts = [newLeft ? `新規 ${newLeft}枚×${fmtDur(perNew)}` : "", cLeftRev ? `復習 ${cLeftRev}枚×${fmtDur(perRev)}` : ""].filter(Boolean).join("＋");
+        cRow.append(h("div", { class: "muted small", style: "margin-top:4px", title: "直近30日に、新規1枚・復習1枚にかかった時間の平均から計算" },
+          `今日の残りの目安：約${Math.max(1, Math.round(est / 60000))}分（${parts}）`));
+      }
+    }
   }
   const allOK = DT.ok, hr = new Date().getHours();
   let msg;
