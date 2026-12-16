@@ -60,6 +60,20 @@ function extra(main){
     tile(avg30 ? sec1(avg30) : "-", "1回あたりの時間（30日）"),
     tile((n7 / 7).toFixed(1) + "枚", "新規ペース（7日平均）", `30日平均 ${(n30 / 30).toFixed(1)}枚`)));
 
+  /* ---------- 時間の内訳 ---------- */
+  if (typeof timeCosts === "function"){
+    const tc = timeCosts(logs, 30);
+    if (tc.nFirst || tc.nOther){
+      const dur = ms => ms ? (ms < 60000 ? sec1(ms) : fmtDur(ms)) : "-";
+      main.append(...sec("時間の内訳（30日）", "初めて見るカードはどうしても時間がかかります。初見は思い出そうとするより、答えを見て理解するのに時間を使うのがおすすめ。2026/12/16 より前の記録は、60秒で切れていた分を次の回答までの間隔から推定しています。"),
+        h("div", { class: "tiles" },
+          tile(dur(tc.first), "初めて見るカード 1回", `${tc.nFirst}回の平均`),
+          tile(dur(tc.other), "2回目以降 1回", `${tc.nOther}回の平均`),
+          tile(dur(tc.newCard), "新規1枚にかかる時間", "はじめた日の合計（学び直し込み）"),
+          tile(dur(tc.revCard), "復習1枚にかかる時間", "その日の合計（忘れた分の学び直し込み）")));
+    }
+  }
+
   /* ---------- 完走の見込み ---------- */
   const td = targetDeck();
   if (td){
