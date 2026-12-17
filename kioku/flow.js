@@ -87,6 +87,13 @@ function ensureClerk(){
     s.focusAuto = true;
     return;
   }
+  // 一度だけ（2026/12/18）：胃食道・乳腺外科に「乳腺」を足す。科の順番ボードでは消化管のすぐ後ろ
+  if (!s.clerk.breast){
+    for (const r of rots()) if (r.clerk && r.code === "胃食・乳外" && !(r.subjects || []).includes("乳腺")) r.subjects = [...(r.subjects || []), "乳腺"];
+    const o = (s.subOrder || []).filter(x => x !== "乳腺"), k = o.indexOf("消化管");
+    if (k >= 0){ o.splice(k + 1, 0, "乳腺"); s.subOrder = o; }
+    s.clerk.breast = 1; F.refresh(); markDirty();
+  }
   // 一度だけ（2026/12/18）：15班は 内科4 を「心療内科（1週目）→ 感染症内科（2週目）」に分ける。
   // 入れ直さずに 内科4 の1件だけを置きかえる（自分で直したほかの予定はそのまま）
   if (s.clerk.n4 === undefined){
@@ -98,10 +105,14 @@ function ensureClerk(){
     s.clerk.n4 = n4; F.refresh(); markDirty();
   }
 }
-/** 次の実習（科があるもの）。始まる前日が期限 */
+/** これから始まる実習のうち、まだ新規が残っている科があるいちばん近いもの。始まる前日が期限。
+    先に回し終えた実習は飛ばして、その次へ進む（全部終わっていれば次の実習をそのまま） */
 function autoFocus(T = T_()){
-  const n = rots().filter(r => r.from && r.from > T && (r.subjects || []).length).sort((a, b) => a.from.localeCompare(b.from))[0];
-  return n ? { subjects: n.subjects.slice(), until: plAdd(n.from, -1), auto: true, name: n.name, from: n.from } : null;
+  const up = rots().filter(r => r.from && r.from > T && (r.subjects || []).length).sort((a, b) => a.from.localeCompare(b.from));
+  if (!up.length) return null;
+  const left = {}; for (const o of subjects()) left[o.sub] = o.left;
+  const n = up.find(r => r.subjects.some(x => left[x] > 0)) || up[0];
+  return { subjects: n.subjects.slice(), until: plAdd(n.from, -1), auto: true, name: n.name, from: n.from };
 }
 F.syncFocus = () => {
   try {
@@ -314,7 +325,7 @@ function weekReport(mon){
   const time = logs.reduce((a, r) => a + (r.time || 0), 0);
   const again = logs.filter(r => r.ease === 1).length;
   let qb = 0; try { for (const o of Object.values(qx().out)) if (o.d >= mon && o.d <= sun) qb += o.n || 0; } catch(e){}
-  const s = S_(), quota = (s.cardNewDaily || 0) * (7 - (s.restPerWeek || 0));
+  const s = S_(), quota = typeof plWeekStat === "function" && plQPlan() ? plWeekStat(mon).target : (s.cardNewDaily || 0) * (7 - (s.restPerWeek || 0));
   const gh = ghost();
   return { mon, sun, days, n: logs.length, time, again, nNew, quota, newBy, qb, ghost: gh ? gh.diff : null, at: Date.now() };
 }

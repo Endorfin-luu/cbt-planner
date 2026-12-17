@@ -24,8 +24,9 @@ function kjFinish(){
   const ids = subtreeIds(root.id); let tot = 0, left = 0;
   for (const c of Object.values(S.cards)) if (ids.has(c.did) && c.queue !== -1){ tot++; if (c.type === 0) left++; }
   const s = S_(), q = s.cardNewDaily || 0, rest = s.restPerWeek || 0;
-  const cal = q > 0 ? Math.ceil(left / q / (7 - rest) * 7) : null;
-  const goal = s.kjGoal || KJ_GOAL, T = plToday();
+  const T = plToday();
+  const cal = typeof plQPlan === "function" && plQPlan() ? (left ? plDiff(T, plFinishByPlan(left, T) || T) : 0) : q > 0 ? Math.ceil(left / q / (7 - rest) * 7) : null;
+  const goal = s.kjGoal || KJ_GOAL;
   let need = null; if (goal && left){ const days = Math.max(1, plDiff(T, goal) + 1); need = Math.ceil(left / Math.max(1, days - Math.floor(days / 7) * rest)); }
   return { tot, left, q, finish: cal != null ? plAdd(T, cal) : null, goal, need };
 }

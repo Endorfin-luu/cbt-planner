@@ -92,7 +92,7 @@ function rollMissions(){
   }
   const w = weekOf(t);
   if (!x.wmis || x.wmis.week !== w){
-    const q = s.cardNewDaily > 0 ? s.cardNewDaily * 5 : 0;
+    const q = typeof plQPlan === "function" && plQPlan() ? Math.round(plWeekStat(plToday()).target * 5 / 7) : s.cardNewDaily > 0 ? s.cardNewDaily * 5 : 0;
     x.wmis = { week: w, days: [], bonus: false, list: [
       q ? newMis("wnew", q, { coins: 120, tk: 10, chest: "rare" }) : newMis("wdays", 6, { coins: 120, tk: 10, chest: "rare" }),
       newMis("wdays", 5, { coins: 100, tk: 8, chest: "rare" }),
