@@ -775,7 +775,7 @@ function remaining(did, kind){
     const dk = S.decks[did]; const extra = dk?.extra && dk.extra.day === S.today.day ? dk.extra.n : 0;
     const rem = Math.max(0, o.newPerDay + extra - d.n);
     const cap = typeof plDayCap === "function" ? plDayCap(did) : null;   // 「今日」で時間から決めた新規の枚数
-    return cap == null ? rem : Math.min(rem, cap);
+    return cap == null ? rem : Math.min(rem, cap + extra); // 「今日の上限を増やす」で足した分はノルマの上にも足す
   }
   const extraR = S.decks[did]?.extraR && S.decks[did].extraR.day === S.today.day ? S.decks[did].extraR.n : 0;
   return Math.max(0, o.revPerDay + extraR - d.r);
@@ -3052,7 +3052,7 @@ loadLocalDB().then(v => {
 if ("serviceWorker" in navigator && location.protocol === "https:") navigator.serviceWorker.register("service-worker.js").catch(() => {});
 </script>
 <script src="qbank.js?v=20261216b"></script>
-<script src="planner.js?v=20261218c"></script>
+<script src="planner.js?v=20261218e"></script>
 <script src="ability.js?v=20261216b"></script>
 <script src="progress.js?v=20261216b"></script>
 <script src="hospital.js?v=20261216b"></script>
@@ -3066,8 +3066,8 @@ if ("serviceWorker" in navigator && location.protocol === "https:") navigator.se
 <script src="pet-extra.js?v=20261218b"></script>
 <script src="stats-extra.js?v=20261216b"></script>
 <script src="clerkship.js?v=20261218b"></script>
-<script src="flow.js?v=20261218c"></script>
-<script src="roadmap.js?v=20261218b"></script>
+<script src="flow.js?v=20261218e"></script>
+<script src="roadmap.js?v=20261218e"></script>
 <script src="ui-nav.js?v=20261216b"></script>
 <script src="ui-motion.js?v=20261211a"></script>
 <script src="ui-sidebar.js?v=20261216b"></script>

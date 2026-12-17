@@ -21,7 +21,7 @@ const ymdFull = s => { const d = plParse(s); return `${d.getFullYear()}/${d.getM
 /* 記述デッキの完走見込み：残り ÷ ノルマ（休み券の日は勉強しない） */
 function kjFinish(){
   const root = plCardDeck(); if (!root) return null;
-  const ids = subtreeIds(root.id); let tot = 0, left = 0;
+  const ids = plCardIds(); let tot = 0, left = 0;
   for (const c of Object.values(S.cards)) if (ids.has(c.did) && c.queue !== -1){ tot++; if (c.type === 0) left++; }
   const s = S_(), q = s.cardNewDaily || 0, rest = s.restPerWeek || 0;
   const T = plToday();
@@ -57,74 +57,128 @@ function items(){
 
 const KIND = { official: ["公式・予想", "#d9483b"], plan: ["計画", "var(--accent)"], mine: ["自分の予定", "#2f9e57"] };
 
-function timeline(list){
-  const T = plToday(), s = S_();
-  const start = plParse(T).getTime(), end = plParse(plAdd(s.examDate, 50)).getTime();
-  const span = end - start;
-  const x = dstr => Math.max(0, Math.min(1, (plParse(dstr).getTime() - start) / span));
-  const wrap = h("div", { class: "rm-tl" });
-  const track = h("div", { class: "rm-track" });
-  // 時期の帯
-  const ph = plPhase(T).phases;
-  for (const p of ph){
-    const a = plAdd(s.examDate, -Math.round(Math.min(p.from, 40) * 30.44)), b = plAdd(s.examDate, -Math.round(Math.max(p.to, -1.5) * 30.44));
-    const l = x(a), r = x(b); if (r <= 0) continue;
-    track.append(h("div", { class: "rm-band rm-" + p.k, style: `left:${l * 100}%;width:${(r - l) * 100}%`, title: p.name }, h("span", {}, p.name.replace(/^\S+\s/, ""))));
+/* ---------- 横に並ぶ期間の図（ガントチャート） ----------
+   段：時期 ／ 実習 ／ 記述（新規を進める科の順番と見込み → そのあとは復習だけ）／ QB の周回 ／ 国試（出願・本番・発表・自分の予定）。
+   「全体」は国試まで、「実習の年」は実習の期間だけを大きく。棒を押すと中身と日付が出る。
+   ◆（計画の期限・自分の予定）は横にドラッグして日付を変えられる */
+const ROT_SHORT = { "循": "循環", "腎内": "腎", "糖": "糖内", "消": "消化", "血": "血液", "呼": "呼吸", "アレリウ": "アレリウ", "脳神": "脳内", "老年": "老年",
+  "肝胆膵外": "肝胆膵", "胃食・乳外": "胃食乳", "腫・血外": "腫血", "整形": "整形", "脳外": "脳外", "胸外": "胸外", "小": "小児", "産婦": "産婦", "精": "精神",
+  "内科4": "心療感染", "心療": "心療", "感染": "感染", "救急": "救急", "がんゲノム": "がん" };
+const ROT_COL = code => /^(循|腎内|糖|消|血|呼|アレリウ|脳神|老年|内科4|心療|感染)$/.test(code) ? "#3a74d0" : /^(肝胆膵外|胃食・乳外|腫・血外|整形|脳外|胸外)$/.test(code) ? "#d9822b"
+  : /^(小|産婦|精)$/.test(code) ? "#c2539a" : /^(救急|がんゲノム)$/.test(code) ? "#d9483b" : "#2f9e57";
+let ganttView = "all";
+function gantt(list){
+  const T = plToday(), s = S_(), ex = s.examDate;
+  const rotsAll = (s.rotations || []).filter(r => r.from && r.to);
+  const rotEnd = rotsAll.reduce((a, r) => r.to > a ? r.to : a, T);
+  const monthStart = d => { const x = plParse(d); return plYmd(new Date(x.getFullYear(), x.getMonth(), 1)); };
+  const nextMonth = (d, n = 1) => { const x = plParse(d); return plYmd(new Date(x.getFullYear(), x.getMonth() + n, 1)); };
+  const start = monthStart(T), end = ganttView === "year" && rotEnd > T ? nextMonth(rotEnd, 1) : nextMonth(ex, 2);
+  const t0 = plParse(start).getTime(), span = plParse(end).getTime() - t0;
+  const X = d => Math.max(0, Math.min(100, (plParse(d).getTime() - t0) / span * 100));
+  const W = d1 => X(d1);
+  const wrap = h("div", { class: "gx" + (ganttView === "year" ? " gx-year" : "") });
+  const info = h("div", { class: "gx-info muted small" }, "棒を押すと中身が出ます。");
+  const say = (txt) => { info.textContent = txt; info.classList.add("on"); };
+  const bar = (from, to, label, col, title, cls = "") => {
+    const l = X(from), r = X(plAdd(to, 1)); if (r <= 0 || l >= 100) return null;
+    const b = h("div", { class: "gx-bar " + cls, style: `left:${l}%;width:${Math.max(.35, r - l)}%;--c:${col}`, title, onclick: e => { e.stopPropagation(); say(title); } }, h("span", {}, label));
+    return b;
+  };
+  const lane = (name, sub, kids, cls = "") => h("div", { class: "gx-row " + cls }, h("div", { class: "gx-lab" }, h("b", {}, name), sub ? h("small", {}, sub) : null), h("div", { class: "gx-lane" }, ...kids.filter(Boolean)));
+  // 月の目盛り
+  const grid = h("div", { class: "gx-grid" }), head = h("div", { class: "gx-head" });
+  const step = ganttView === "year" ? 1 : 1;
+  for (let m = start; m < end; m = nextMonth(m, step)){
+    const d = plParse(m), first = d.getMonth() === 0;
+    grid.append(h("i", { class: first ? "y" : "", style: `left:${X(m)}%` }));
+    const lbl = ganttView === "year" || d.getMonth() % 2 === 0 || first ? (first || m === start ? `${d.getFullYear()}年${d.getMonth() + 1}月` : `${d.getMonth() + 1}月`) : "";
+    if (lbl) head.append(h("span", { class: first ? "y" : "", style: `left:${X(m)}%` }, lbl));
   }
-  // 年の区切り
-  for (let y = plParse(T).getFullYear() + 1; y <= plParse(s.examDate).getFullYear(); y++){
-    const k = x(`${y}-01-01`); track.append(h("div", { class: "rm-year", style: `left:${k * 100}%` }, h("span", {}, String(y))));
-  }
-  // 期間もの（実習・出願）
-  for (const it of list) if (it.end && it.id !== "exam"){ const l = x(it.date), r = x(it.end); track.append(h("div", { class: "rm-span", style: `left:${l * 100}%;width:${Math.max(.4, (r - l) * 100)}%;background:${KIND[it.kind][1]}` })); }
-  // 印：重ならないように段をずらす
-  const lanes = []; // 段ごとに、使っている範囲 [左, 右]（0〜1）
-  const W = Math.max(300, Math.min(940, window.innerWidth - 70)); // ラベルの幅の見積もりに使う時間軸の幅（px）
-  const pins = list.map(it => {
-    const fx = x(it.date), w = (it.label.length * (W < 500 ? 11 : 12) + 64) / W, flip = fx + w > 1 && fx - w >= 0;
-    const L = flip ? fx - w : fx, R = flip ? fx : fx + w;
-    let lane = 0; while ((lanes[lane] || []).some(([a, b]) => L < b + .01 && R > a - .01)) lane++;
-    (lanes[lane] ||= []).push([L, R]);
-    const pin = h("div", { class: "rm-pin" + (it.edit ? " edit" : "") + (it.big ? " big" : "") + (flip ? " flip" : ""), style: `left:${fx * 100}%;--lane:${lane};--c:${KIND[it.kind][1]}`, title: `${it.label}（${ymdFull(it.date)}）${it.edit ? " ドラッグで日付を変えられます" : ""}` },
-      h("i", {}), h("b", {}, it.label), h("small", {}, md(it.date)));
-    pin._it = it; return pin;
+  grid.append(h("i", { class: "today", style: `left:${X(T)}%` }));
+  grid.append(h("b", { class: "gx-todaylab", style: `left:${X(T)}%` }, "今日"));
+  // 時期
+  const phases = plPhase(T).phases.map(p => {
+    const a = plAdd(ex, -Math.round(Math.min(p.from, 40) * 30.44)), b = plAdd(ex, -Math.round(Math.max(p.to, -1.5) * 30.44));
+    return bar(a < T ? T : a, b, p.name.replace(/^\S+\s/, ""), "#9aa3ad", `${p.name}：${md(a < T ? T : a)}〜${md(b)}`, "gx-ph gx-" + p.k);
   });
-  track.style.setProperty("--lanes", String(Math.max(1, lanes.length)));
-  track.append(...pins);
-  const today = h("div", { class: "rm-today" }, h("span", {}, "今日"));
-  track.append(today);
-  wrap.append(track);
-
-  // ドラッグ（持ち上げ → 1日単位でスナップ → 日付を表示 → 範囲外なら元の位置へ戻る）
-  const tip = h("div", { class: "rm-tip" }); wrap.append(tip);
-  for (const pin of pins){
-    const it = pin._it; if (!it.edit) continue;
-    pin.addEventListener("pointerdown", e => {
-      e.preventDefault(); pin.setPointerCapture(e.pointerId);
-      const tr = track.getBoundingClientRect(), x0 = parseFloat(pin.style.left);
-      const minT = it.min ? plParse(it.min).getTime() : start, maxT = it.max ? plParse(it.max).getTime() : end;
-      let cur = it.date, ok = true;
-      pin.classList.add("lift"); tip.style.display = "block";
-      const move = ev => {
-        const fx = Math.max(0, Math.min(1, (ev.clientX - tr.left) / tr.width));
-        const t = start + Math.round(fx * span / DAY) * DAY; // 1日単位でスナップ
-        const tt = Math.max(minT, Math.min(maxT, t));
-        cur = ymd(new Date(tt));
-        ok = Math.abs(ev.clientY - (tr.top + tr.height / 2)) < tr.height / 2 + 90; // 時間軸から大きく離れたら取り消し
-        pin.style.left = ((tt - start) / span * 100) + "%";
-        pin.classList.toggle("cancel", !ok);
-        tip.textContent = ok ? `${it.label} → ${ymdFull(cur)}${tt !== t ? "（前後の予定より先へは動かせません）" : ""}` : "離すと元に戻ります";
-        tip.style.left = Math.min(tr.width - 160, Math.max(0, ev.clientX - tr.left - 80)) + "px";
-      };
-      const up = () => {
-        pin.removeEventListener("pointermove", move); pin.removeEventListener("pointerup", up); pin.removeEventListener("pointercancel", up);
-        tip.style.display = "none"; pin.classList.remove("lift", "cancel");
-        if (!ok || cur === it.date){ pin.classList.add("back"); pin.style.left = x0 + "%"; setTimeout(() => pin.classList.remove("back"), 320); return; }
-        it.edit(cur); markDirty(); toast(`${it.label}：${ymdFull(cur)} にしました`); route(true);
-      };
-      pin.addEventListener("pointermove", move); pin.addEventListener("pointerup", up); pin.addEventListener("pointercancel", up);
-    });
+  // 実習
+  const rotBars = rotsAll.map(r => {
+    const code = r.code || "", lbl = ROT_SHORT[code] || (r.name || "").replace(/[（(].*$/, "").slice(0, 3);
+    return bar(r.from, r.to, lbl + (/前半/.test(r.name) ? "①" : /後半/.test(r.name) ? "②" : ""), ROT_COL(code), `実習：${r.name}　${md(r.from)}〜${md(r.to)}${(r.subjects || []).length ? `（記述：${r.subjects.join("・")}）` : ""}`);
+  });
+  // 記述：新規を進める順番（見込み）→ 復習だけ
+  let kjBars = [], kjNote = "";
+  try {
+    const op = window.Flow && Flow.orderPlan ? Flow.orderPlan() : [];
+    const pal = ["#7b5fc7", "#9a7fe0"];
+    kjBars = op.map((r, i) => bar(r.from, r.to, r.o.sub, pal[i % 2], `記述 新規：${r.o.sub} ${r.o.left}枚　${md(r.from)}〜${md(r.to)}${r.rot ? `（${md(r.rot.from)}の${r.rot.name}の${r.margin >= 0 ? r.margin + "日前" : -r.margin + "日おくれ"}）` : ""}`, r.margin != null && r.margin < 7 ? "warn" : ""));
+    const last = op.length ? op[op.length - 1].to : T;
+    kjBars.push(bar(plAdd(last, 1), ex, "復習だけ", "#b9a8ea", `記述：${md(plAdd(last, 1))}からは新規なし・復習だけ（国試まで）`, "gx-soft"));
+    kjNote = op.length ? `〜${plParse(last).getFullYear()}/${plParse(last).getMonth() + 1}` : "全部はじめた";
+  } catch(e){ console.warn(e); }
+  // QB
+  const qbLanes = [];
+  try {
+    const idx = plIndex(plLogs());
+    for (const b of PL_BANKS()){
+      const PB = plPlan(b) || []; let from = T; const kids = [];
+      PB.forEach((p, i) => {
+        const st = plRound(idx, b, i + 1), pct = st.tot ? Math.round(st.done / st.tot * 100) : 0;
+        const bb = bar(from, p.due, `${i + 1}周目${p.wrongOnly ? "（誤答）" : ""}`, b === "qb" ? "#2c6fb7" : "#1f8a70", `${QX_BANKS[b].name} ${i + 1}周目${p.wrongOnly ? "（前の周回の誤答だけ）" : ""}：〜${md(p.due)}　${st.done}/${st.tot}問（${pct}%）`);
+        if (bb){ bb.append(h("em", { style: `width:${pct}%` })); kids.push(bb); }
+        kids.push(diamond(p.due, "#2c6fb7", `${QX_BANKS[b].name} ${i + 1}周目の期限`, v => { p.due = v; }, i > 0 ? PB[i - 1].due : T, i < PB.length - 1 ? PB[i + 1].due : ex));
+        from = plAdd(p.due, 1);
+      });
+      qbLanes.push(lane(QX_BANKS[b].name, "", kids));
+    }
+  } catch(e){ console.warn(e); }
+  // 国試
+  const exKids = [];
+  for (const it of list){
+    if (it.id === "apply") exKids.push(bar(it.date, it.end, "出願", "#d9483b", `出願（予想）：${md(it.date)}〜${md(it.end)}`, "gx-thin"));
+    else if (it.id === "exam") exKids.push(diamond(it.date, "#d9483b", `第123回 国試：${ymdFull(it.date)}・${md(it.end)}`, null, null, null, "国試", true));
+    else if (it.id === "pass") exKids.push(diamond(it.date, "#d9483b", `合格発表（予想）：${ymdFull(it.date)}`, null, null, null, ganttView === "year" ? "発表" : ""));
+    else if (String(it.id).startsWith("ev")) exKids.push(diamond(it.date, "#2f9e57", `${it.label}：${ymdFull(it.date)}`, it.edit, T, ex, it.label));
   }
+  function diamond(date, col, title, edit, min, max, label, big){
+    const x = X(date); if (x <= 0 && date < start) return null;
+    const d = h("div", { class: "gx-dia" + (edit ? " edit" : "") + (big ? " big" : ""), style: `left:${x}%;--c:${col}`, title: title + (edit ? "（ドラッグで日付を変えられます）" : "") }, h("i"), label ? h("b", {}, label) : null);
+    d.onclick = e => { e.stopPropagation(); say(title + (edit ? "　← 横にドラッグで日付を変えられます" : "")); };
+    if (edit){
+      d.addEventListener("pointerdown", e => {
+        e.preventDefault(); d.setPointerCapture(e.pointerId);
+        const tr = d.parentElement.getBoundingClientRect(), x0 = d.style.left; let cur = date, moved = false;
+        const minT = plParse(min || start).getTime(), maxT = plParse(max || end).getTime();
+        d.classList.add("lift");
+        const move = ev => {
+          const fx = Math.max(0, Math.min(1, (ev.clientX - tr.left) / tr.width));
+          const t = Math.max(minT, Math.min(maxT, t0 + Math.round(fx * span / DAY) * DAY)); cur = ymd(new Date(t)); moved = true;
+          d.style.left = ((t - t0) / span * 100) + "%"; say(`${title.split("：")[0]} → ${ymdFull(cur)}`);
+        };
+        const up = () => {
+          d.removeEventListener("pointermove", move); d.removeEventListener("pointerup", up); d.removeEventListener("pointercancel", up); d.classList.remove("lift");
+          if (!moved || cur === date){ d.style.left = x0; return; }
+          edit(cur); markDirty(); toast(`${ymdFull(cur)} にしました`); route(true);
+        };
+        d.addEventListener("pointermove", move); d.addEventListener("pointerup", up); d.addEventListener("pointercancel", up);
+      });
+    }
+    return d;
+  }
+  const kjGoal = list.find(it => it.id === "kj");
+  if (kjGoal) kjBars.push(diamond(kjGoal.date, "#7b5fc7", `記述デッキ完走の目標：${ymdFull(kjGoal.date)}`, kjGoal.edit, T, ex));
+  const tabs = h("div", { class: "gx-tabs" }, ...[["all", "国試まで"], ["year", "実習の年を大きく"]].map(([k, t]) =>
+    h("button", { class: "btn sm" + (ganttView === k ? " primary" : ""), onclick: () => { ganttView = k; route(true); } }, t)));
+  const legend = h("div", { class: "gx-leg small muted" }, ...[["#3a74d0", "内科"], ["#d9822b", "外科"], ["#c2539a", "小児・産婦・精神"], ["#d9483b", "救急・がん"], ["#2f9e57", "公衆衛生・講義"], ["#7b5fc7", "記述の新規"], ["#2c6fb7", "QB"]].map(([c, t]) => h("span", {}, h("i", { style: `background:${c}` }), t)));
+  const body = h("div", { class: "gx-body" }, h("div", { class: "gx-row gx-headrow" }, h("div", { class: "gx-lab" }), h("div", { class: "gx-lane" }, head)),
+    lane("時期", "", phases, "gx-phr"),
+    rotsAll.length ? lane("実習", S_().clerk ? `${S_().clerk.han}班` : "", rotBars) : null,
+    lane("記述", kjNote, kjBars),
+    ...qbLanes,
+    lane("国試", "", exKids),
+    h("div", { class: "gx-gridwrap" }, grid));
+  wrap.append(h("div", { class: "row", style: "gap:8px;flex-wrap:wrap;margin-bottom:6px" }, tabs, h("div", { class: "spacer" }), legend), h("div", { class: "gx-scroll" }, body), info);
   return wrap;
 }
 
@@ -148,9 +202,9 @@ function panel(){
   return h("div", { class: "panel", id: "rm" },
     h("div", { class: "row" }, h("h2", { style: "margin:0;display:flex;align-items:center;gap:8px" }, ICO("calendar", 22, "h-ic"), "国試までのロードマップ"), h("div", { class: "spacer" }),
       h("span", { class: "small" }, `第123回まで `, h("b", { style: "font-size:1.2rem" }, String(Math.max(0, left))), " 日")),
-    h("p", { class: "muted small", style: "margin:4px 0 10px" }, `本番は ${ymdFull(s.examDate)}・${md(plAdd(s.examDate, 1))} と予想（120回 2026/2/7・8、121回 2027/2/6・7 と同じ「2月最初の土日」）。公式の発表は前年の7月ごろなので、出たら下の「計画の設定」で直してください。計画の印（青）は時間軸の上でドラッグして日付を変えられます。`),
-    timeline(list),
-    h("div", { class: "rm-list" }, ...rows),
+    h("p", { class: "muted small", style: "margin:4px 0 10px" }, `本番は ${ymdFull(s.examDate)}・${md(plAdd(s.examDate, 1))} と予想（120回 2026/2/7・8、121回 2027/2/6・7 と同じ「2月最初の土日」）。公式の発表は前年の7月ごろなので、出たら下の「計画の設定」で直してください。◆（QBの期限・自分の予定）は横にドラッグして日付を変えられます。`),
+    gantt(list),
+    rows.length > 8 ? h("details", { class: "rm-more" }, h("summary", { class: "small" }, `予定の一覧（${rows.length}件）・日付を直す`), h("div", { class: "rm-list" }, ...rows)) : h("div", { class: "rm-list" }, ...rows),
     h("div", { class: "row", style: "gap:6px;flex-wrap:wrap;margin-top:10px" },
       h("span", { class: "small muted" }, "予定を足す："),
       h("button", { class: "btn sm", onclick: () => addEv("臨床実習後OSCE", plAdd(s.examDate, -200)) }, "＋ 臨床実習後OSCE"),
@@ -177,6 +231,44 @@ VIEWS.plan = main => {
 };
 
 const css = `
+.gx{margin:4px 0 6px;display:grid;grid-template-columns:minmax(0,1fr);min-width:0}
+#rm{min-width:0;max-width:100%}
+.gx-tabs{display:flex;gap:6px}
+.gx-leg{display:flex;gap:10px;flex-wrap:wrap}.gx-leg span{display:inline-flex;align-items:center;gap:4px}.gx-leg i{width:10px;height:10px;border-radius:3px;display:inline-block}
+.gx-scroll{max-width:100%;min-width:0;overflow-x:auto;-webkit-overflow-scrolling:touch;border:1px solid var(--line);border-radius:10px;background:var(--surface2)}
+.gx-body{position:relative;min-width:760px;padding:4px 8px 22px 0}
+.gx-year .gx-body{min-width:1100px}
+.gx-row{display:grid;grid-template-columns:84px 1fr;align-items:center;min-height:30px;position:relative;z-index:1}
+.gx-row+.gx-row{border-top:1px dashed color-mix(in srgb,var(--line) 70%,transparent)}
+.gx-lab{padding:0 8px;display:flex;flex-direction:column;line-height:1.15;position:sticky;left:0;z-index:3;background:var(--surface2)}
+.gx-lab b{font-size:.78rem}.gx-lab small{font-size:.64rem;color:var(--muted)}
+.gx-lane{position:relative;height:26px;margin:3px 0}
+.gx-headrow .gx-lane{height:18px}
+.gx-head span{position:absolute;top:2px;font-size:.66rem;color:var(--muted);white-space:nowrap;transform:translateX(3px)}
+.gx-head span.y{color:var(--ink);font-weight:700}
+.gx-head span.today{color:var(--ink);font-weight:800;transform:translateX(-50%);top:0;background:var(--surface2);padding:0 3px}
+.gx-gridwrap{position:absolute;left:84px;right:8px;top:4px;bottom:20px;pointer-events:none;z-index:0}
+.gx-grid{position:absolute;inset:0}
+.gx-grid i{position:absolute;top:0;bottom:0;border-left:1px solid color-mix(in srgb,var(--line) 60%,transparent)}
+.gx-grid i.y{border-left:1px solid var(--muted)}
+.gx-grid i.today{border-left:2px solid var(--ink);z-index:2}
+.gx-todaylab{position:absolute;bottom:-17px;transform:translateX(-50%);font-size:.66rem;font-weight:800;color:var(--ink);white-space:nowrap}
+.gx-bar{position:absolute;top:3px;height:20px;border-radius:5px;background:var(--c);color:#fff;font-size:.68rem;line-height:20px;overflow:hidden;white-space:nowrap;cursor:pointer;box-shadow:inset 0 0 0 1px rgba(255,255,255,.35)}
+.gx-bar span{position:relative;z-index:1;padding:0 4px;text-shadow:0 1px 1px rgba(0,0,0,.25)}
+.gx-bar em{position:absolute;left:0;top:0;bottom:0;background:rgba(255,255,255,.28);font-style:normal}
+.gx-bar.gx-soft{opacity:.55}
+.gx-bar.gx-thin{top:9px;height:8px}.gx-bar.gx-thin span{display:none}
+.gx-bar.warn{box-shadow:inset 0 0 0 2px #f0b429}
+.gx-bar:hover{filter:brightness(1.08)}
+.gx-ph{color:var(--ink2);text-shadow:none}.gx-ph span{text-shadow:none}
+.gx-base{--c:color-mix(in srgb,#7cc49a 45%,transparent)!important}.gx-r1{--c:color-mix(in srgb,#2c6fb7 28%,transparent)!important}.gx-r2{--c:color-mix(in srgb,#e08a1e 35%,transparent)!important}.gx-fin{--c:color-mix(in srgb,#d9483b 28%,transparent)!important}.gx-last{--c:color-mix(in srgb,#d9483b 45%,transparent)!important}
+.gx-dia{position:absolute;top:4px;transform:translateX(-50%);display:flex;align-items:center;gap:3px;cursor:pointer;z-index:2;white-space:nowrap}
+.gx-dia i{width:11px;height:11px;background:var(--c);transform:rotate(45deg);border:2px solid var(--surface);border-radius:2px;margin:4px}
+.gx-dia.big i{width:15px;height:15px}
+.gx-dia b{font-size:.68rem;color:var(--ink);background:var(--surface2);padding:0 2px;border-radius:3px}
+.gx-dia.edit{cursor:grab;touch-action:none}.gx-dia.lift{cursor:grabbing;transform:translateX(-50%) scale(1.25)}
+.gx-info{min-height:1.4em;margin-top:6px}.gx-info.on{color:var(--ink)}
+.rm-more{margin-top:8px}.rm-more summary{cursor:pointer;color:var(--ink2)}
 .rm-tl{position:relative;margin:4px 0 22px;user-select:none;-webkit-user-select:none}
 .rm-track{position:relative;height:calc(46px + var(--lanes) * 34px);border-radius:10px;background:var(--surface2);border:1px solid var(--line);overflow:visible}
 .rm-band{position:absolute;top:0;height:22px;border-radius:9px 9px 0 0;opacity:.85;font-size:.68rem;color:var(--ink2);overflow:hidden;white-space:nowrap}

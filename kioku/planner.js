@@ -116,7 +116,22 @@ const plTotals = logs => { const m = {}; for (const l of logs) m[l.d] = (m[l.d] 
 /* ---------- カード（フラッシュカード）の記録 ---------- */
 // 対象デッキ（とそのサブデッキ）の id。対象が「すべて」または見つからなければ null
 function plCardDeck(){ const n = pl().settings.cardDeck; return n ? deckByName(n) || null : null; }
-function plCardIds(){ const d = plCardDeck(); return d ? subtreeIds(d.id) : null; }
+/* 計画から外すデッキ：settings.kjSkipBasic のとき、名前に基礎医学の科（またはまとまり「基礎」）が入ったデッキ。
+   国試に出ないので、新規ノルマ・残りの枚数・回す順番から外し、新規も出さない（カードは消さない。復習は今までどおり出る） */
+const PL_BASIC = ["基礎", "免疫学", "分子生物学", "微生物学", "生化学", "生理学", "病理学総論", "発生学", "細胞生物学", "組織解剖学", "薬理学"];
+let plSkipCache = { key: "", set: new Set() };
+function plSkipIds(){
+  const s = pl().settings, d = plCardDeck(); if (!s.kjSkipBasic || !d) return new Set();
+  const key = d.id + ":" + Object.keys(S.decks).length;
+  if (plSkipCache.key !== key){
+    const set = new Set();
+    for (const id of subtreeIds(d.id)){ const x = S.decks[id]; if (x && x.name.split("::").some(p => PL_BASIC.includes(p))) set.add(id); }
+    plSkipCache = { key, set };
+  }
+  return plSkipCache.set;
+}
+function plSkipCount(){ const d = plCardDeck(); if (!d) return 0; let n = 0; const sk = new Set(); for (const id of subtreeIds(d.id)){ const x = S.decks[id]; if (x && x.name.split("::").some(p => PL_BASIC.includes(p))) sk.add(id); } for (const c of Object.values(S.cards)) if (sk.has(c.did)) n++; return n; }
+function plCardIds(){ const d = plCardDeck(); if (!d) return null; const all = subtreeIds(d.id), sk = plSkipIds(); if (!sk.size) return all; return new Set([...all].filter(id => !sk.has(id))); }
 // 日付 → { n: その日に初めて学習したカード数, r: 答えた回数, ms: かかった時間 }。復習ログ（S.revlog）から数える
 function plCardDays(){
   const ids = plCardIds(), seen = new Set(), out = {};
@@ -217,6 +232,8 @@ function plSyncQuota(){
   const s = pl().settings;
   // 一度だけ（2026/12/18）：決めた計画（1/17まで毎日20 → 1/18から平日8・土日15 → 12/1から平日5・土日10）を入れる
   if (!s.quotaPlanSet && plCardDeck()){ s.quotaPlan = PL_QUOTA_PLAN.map(r => ({ ...r })); s.quotaPlanSet = Date.now(); markDirty(); }
+  // 一度だけ（2026/12/18）：基礎医学は国試に出ないので計画から外す（計画の設定のチェックで戻せる）
+  if (s.kjSkipBasic === undefined && plCardDeck()){ s.kjSkipBasic = true; plSkipCache.key = ""; markDirty(); }
   const P = plQPlan(); if (!P) return;
   const b = plBaseQuota(plToday()); if (s.cardNewDaily !== b){ s.cardNewDaily = b; markDirty(); }
   const mx = Math.max(...P.map(r => Math.max(r.wd | 0, r.we | 0) * 2)), d = plCardDeck(); if (!d || !mx) return;
@@ -224,17 +241,21 @@ function plSyncQuota(){
 }
 let plCapCache = { key: "", set: null };
 /** index.html の remaining() から呼ばれる：今日の新規をあと何枚出してよいか（決めていない日・対象外のデッキは null） */
+/** 今日の新規をあと何枚出してよいか。時間から決めた日（dayPlans）か、時期で変わるノルマ（quotaPlan）があるときだけ。
+    対象デッキの外は null（今までどおりデッキの上限だけ）。計画から外したデッキ（基礎医学など）は 0。
+    「今日の上限を増やす」で足した分は index.html の remaining() が上に足す */
 function plDayCap(did){
-  const dp = plDayPlan(plToday()); if (!dp) return null;
+  const T = plToday(), dp = plDayPlan(T), P = plQPlan(); if (!dp && !P) return null;
   const root = plCardDeck();
   let doneN = 0;
   if (root){
     const key = root.id + ":" + Object.keys(S.decks).length;
     if (plCapCache.key !== key) plCapCache = { key, set: subtreeIds(root.id) };
     if (!plCapCache.set.has(did)) return null;
+    if (plSkipIds().has(did)) return 0;
     doneN = (S.today.decks[root.id] || {}).n || 0;
   } else for (const d of rootDecks()) doneN += (S.today.decks[d.id] || {}).n || 0;
-  return Math.max(0, dp.cap - doneN);
+  return Math.max(0, plNewQuota(T) - doneN);
 }
 /** 「今日あと何分？」のスライダー。復習を先に全部入れて、残りの時間に入る新規の枚数を出す */
 function plTimeBox(o){
@@ -885,6 +906,8 @@ function viewPlan(main){
     row("QBの最低ライン（問/日）", "QBをこれだけ解けば、QBのノルマ達成（0でQBはノルマから外す）", mn),
     row("カードの新規ノルマ", "新しく覚え始めるカードの枚数。時期ごとに平日・土日で変えられ、週の合計で数えます（平日に足りなかった分は、その週の土日のノルマに上乗せ）。QBとカードの両方を達成すると連続記録がつながります", qpBox),
     row("カードの対象デッキ", "新規ノルマと進み具合を数えるデッキ（サブデッキも含む）", cdSel),
+    row("基礎医学を計画から外す", "免疫・分子生物・微生物・生化・生理・病理総論・発生・細胞・組織解剖・薬理。国試に出ないので、新規ノルマ・残りの枚数・回す順番から外し、新規も出さない（カードは残る。始めたカードの復習は出る）",
+      (() => { const n = plSkipCount(); const cb = h("input", { type: "checkbox", checked: !!s.kjSkipBasic }); cb.addEventListener("change", () => { s.kjSkipBasic = cb.checked; plSkipCache.key = ""; if (window.Flow) Flow.refresh(); markDirty(); route(true); }); return h("label", { class: "small", style: "display:flex;gap:6px;align-items:center" }, cb, n ? `外す（${n}枚）` : "外す"); })()),
     window.Flow ? row("実習の予定", "期間中は「今日」に実習の欄が出て、「学習 →」がその科の記述から始まる。科は記述デッキのいちばん下の名前", Flow.rotEditor()) : null,
     row("期限つきの重点目標", "対象デッキの中の科名（、区切り）と期限。「次の実習に合わせる」なら、次の実習の科をその前日までに（実習が変わると自動で切りかわる）。「今日」に必要ペースが出て、「学習 →」がその科から始まります", h("div", { class: "row", style: "gap:6px;flex-wrap:wrap;justify-content:flex-end" }, h("label", { class: "small", style: "display:flex;gap:4px;align-items:center" }, fau, "次の実習に合わせる"), fsub, fdt)),
     row("週の休み券", "この日数までは休んでも連続記録が切れません", rs),

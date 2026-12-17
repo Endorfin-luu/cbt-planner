@@ -28,7 +28,7 @@ let _subs = { at: 0 };
 function subjects(){
   if (Date.now() - _subs.at < 3000) return _subs.list;
   const root = plCardDeck(); if (!root){ _subs = { at: Date.now(), list: [] }; return []; }
-  const ids = subtreeIds(root.id), by = {};
+  const ids = plCardIds() || subtreeIds(root.id), by = {}; // 計画から外したデッキ（基礎医学など）は数えない
   for (const c of Object.values(S.cards)){
     if (!ids.has(c.did) || c.queue === -1) continue;
     const d = S.decks[c.did]; if (!d || d.id === root.id) continue;
@@ -370,6 +370,7 @@ function orderPanel(){
 }
 F.orderPanel = orderPanel;
 (function(){ const st = document.createElement("style"); st.textContent = `
+.pl-stack{grid-template-columns:minmax(0,1fr)}
 .fl-otab{width:100%;border-collapse:collapse;font-size:13px}
 .fl-otab th{text-align:left;font-weight:600;color:var(--muted,#888);font-size:12px;padding:4px 6px;border-bottom:1px solid var(--line,#e5e2da);position:sticky;top:0;background:var(--panel,#fff)}
 .fl-otab td{padding:6px;border-bottom:1px solid var(--line,#eee);white-space:nowrap}
