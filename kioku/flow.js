@@ -58,6 +58,46 @@ function rots(){ return (S_().rotations ||= []); }
 function activeRot(T = T_()){ return rots().find(r => r.from && r.to && r.from <= T && T <= r.to && (r.subjects || []).length) || null; }
 function nextRot(T = T_()){ return rots().filter(r => r.from && r.from > T).sort((a, b) => a.from.localeCompare(b.from))[0] || null; }
 F.activeRot = activeRot;
+F.nextRot = nextRot;
+
+/* ---------- 実習の日程表（clerkship.js）を取り込む ----------
+   settings.clerk = { year, han }：取り込んだ班。settings.focusAuto = true のあいだは、
+   「期限つきの重点」を「次の実習の科を、その実習が始まる前日までに」に毎日合わせる */
+const CLERK_OLD = new Set(["整形外科", "胸部外科"]); // 日程が出る前に仮で入れていた分
+F.clerkApply = han => {
+  if (!window.Clerk) return 0;
+  const s = S_(), gen = Clerk.rotationsOf(han), names = new Set(gen.map(r => r.name));
+  // 前に取り込んだ分・仮の整形/胸外・同じ名前のものは入れ替える。自分で足したほかの予定は残す
+  s.rotations = rots().filter(r => !r.clerk && !names.has(r.name) && !CLERK_OLD.has(r.name)).concat(gen)
+    .sort((a, b) => (a.from || "9").localeCompare(b.from || "9"));
+  s.clerk = { year: Clerk.year, han };
+  // 科の順番ボード：実習で回る順に並べ直す（ほかの科はそのあと、今までの順のまま）
+  const ord = []; for (const r of s.rotations) for (const x of r.subjects || []) if (!ord.includes(x)) ord.push(x);
+  s.subOrder = ord.concat((s.subOrder || []).filter(x => !ord.includes(x)));
+  F.refresh(); markDirty();
+  return gen.length;
+};
+/** 一度だけ（2026/12）：日程が出たので 15班 の予定を入れ、1/15までの「整形・循環器・呼吸器」の重点をやめて次の実習に合わせる。
+    データの読み込み前（対象デッキがまだ無い）は何もしない */
+function ensureClerk(){
+  const s = S_(); if (s.clerk || !window.Clerk || !plCardDeck()) return;
+  if (s.focus && !s.focus.auto) s.focusPrev = s.focus; // 前の重点は控えておく
+  F.clerkApply(15);
+  s.focusAuto = true;
+}
+/** 次の実習（科があるもの）。始まる前日が期限 */
+function autoFocus(T = T_()){
+  const n = rots().filter(r => r.from && r.from > T && (r.subjects || []).length).sort((a, b) => a.from.localeCompare(b.from))[0];
+  return n ? { subjects: n.subjects.slice(), until: plAdd(n.from, -1), auto: true, name: n.name, from: n.from } : null;
+}
+F.syncFocus = () => {
+  try {
+    ensureClerk();
+    const s = S_(); if (!s.focusAuto) return;
+    const want = autoFocus();
+    if (JSON.stringify(want) !== JSON.stringify(s.focus || null)){ s.focus = want; F.refresh(); markDirty(); }
+  } catch(e){ console.warn(e); }
+};
 F.rotQb = T => { const r = activeRot(T); if (!r) return ""; for (const s of r.subjects) if (SUB2QB[s]) return SUB2QB[s]; return ""; };
 /** 「学習 →」で最初に開くデッキ：実習中の科 → 期限つきの重点 → なし */
 F.nextDeck = () => {
@@ -180,6 +220,7 @@ function rotPanel(){
   if (!r){
     const n = nextRot(T); if (!n) return null;
     const dd = plDiff(T, n.from); if (dd > 21) return null;
+    if (!(n.subjects || []).length) return h("div", { class: "panel", style: "padding:12px 16px" }, h("div", { class: "small", style: "display:flex;gap:8px;align-items:center" }, ICO("calendar", 18), `あと${dd}日（${plMD(n.from)}〜${plMD(n.to)}）は ${n.name}。`));
     const left = subjects().filter(o => n.subjects.includes(o.sub)).reduce((a, o) => a + o.left, 0);
     return h("div", { class: "panel", style: "padding:12px 16px" }, h("div", { class: "small", style: "display:flex;gap:8px;align-items:center" }, ICO("calendar", 18), `あと${dd}日（${plMD(n.from)}）から ${n.name} の実習。${left ? `それまでに ${n.subjects.join("・")} の記述 残り${left}枚（1日 ${Math.ceil(left / Math.max(1, dd))}枚）` : "記述はもう全部はじめています 👍"}`));
   }
@@ -203,6 +244,7 @@ F.memo = () => { const r = activeRot(); if (r) memoModal(r); };
 
 const origToday = VIEWS.today;
 VIEWS.today = main => {
+  F.syncFocus();
   origToday(main);
   try {
     const panels = [rotPanel(), flowPanel()].filter(Boolean);
@@ -216,22 +258,30 @@ VIEWS.today = main => {
 
 /* ---------- 計画の設定：実習の予定 ---------- */
 F.rotEditor = () => {
-  const box = h("div", { class: "fl-rots" });
+  const box = h("div", { class: "fl-rots", style: "max-width:660px" });
   const draw = () => {
     box.innerHTML = "";
+    const s = S_(), T = T_();
+    if (window.Clerk){
+      const sel = h("select", {}, ...Clerk.hans.map(n => h("option", { value: String(n), selected: (s.clerk?.han || 15) === n }, `${n}班`)));
+      box.append(h("div", { class: "row", style: "gap:6px;justify-content:flex-end;flex-wrap:wrap;margin-bottom:8px" },
+        h("span", { class: "small muted" }, s.clerk ? `${Clerk.year}年の日程表（${s.clerk.han}班）を入れています` : `${Clerk.year}年の日程表から入れる`), sel,
+        h("button", { class: "btn sm", onclick: () => confirmDlg(`${sel.value}班の日程（${Clerk.year}年1/18〜12/24）で実習の予定を入れ直しますか？自分で足したほかの予定は残ります。`, "入れ直す").then(ok => {
+          if (!ok) return; const n = F.clerkApply(+sel.value); F.syncFocus(); toast(`${sel.value}班の実習 ${n}件を入れました`); draw(); }) }, "この班の日程を入れる")));
+    }
+    const list = h("div", { style: "max-height:340px;overflow:auto" });
     rots().forEach((r, i) => {
-      const nm = h("input", { type: "text", value: r.name || "", placeholder: "名前（例：整形外科）", style: "width:120px" });
-      const sb = h("input", { type: "text", value: (r.subjects || []).join("、"), placeholder: "記述デッキの科（例：循環器、呼吸器）", style: "width:190px" });
+      const past = r.to && r.to < T, now = r.from && r.to && r.from <= T && T <= r.to;
+      const nm = h("input", { type: "text", value: r.name || "", placeholder: "名前（例：整形外科）", style: "width:130px" });
+      const sb = h("input", { type: "text", value: (r.subjects || []).join("、"), placeholder: "記述デッキの科", style: "width:120px" });
       const fr = h("input", { type: "date", value: r.from || "" }), to = h("input", { type: "date", value: r.to || "" });
-      const save = () => { r.name = nm.value.trim() || "実習"; r.subjects = sb.value.split(/[、,，\s]+/).map(x => x.trim()).filter(Boolean); r.from = fr.value; r.to = to.value; markDirty(); };
+      const save = () => { r.name = nm.value.trim() || "実習"; r.subjects = sb.value.split(/[、,，\s]+/).map(x => x.trim()).filter(Boolean); r.from = fr.value; r.to = to.value; F.refresh(); markDirty(); };
       [nm, sb, fr, to].forEach(e => e.addEventListener("change", save));
-      box.append(h("div", { class: "row", style: "gap:6px;flex-wrap:wrap;justify-content:flex-end;margin-bottom:6px" }, nm, sb, fr, h("span", {}, "〜"), to,
-        h("button", { class: "btn sm", onclick: () => { rots().splice(i, 1); markDirty(); draw(); } }, "削除")));
+      list.append(h("div", { class: "row", title: r.note || "", style: `gap:6px;flex-wrap:wrap;justify-content:flex-end;margin-bottom:6px;${past ? "opacity:.5" : ""}${now ? ";outline:2px solid var(--accent);outline-offset:2px;border-radius:6px" : ""}` }, nm, sb, fr, h("span", {}, "〜"), to,
+        h("button", { class: "btn sm", onclick: () => { rots().splice(i, 1); F.refresh(); markDirty(); draw(); } }, "削除")));
     });
-    box.append(h("div", { class: "row", style: "justify-content:flex-end;gap:6px" },
-      h("button", { class: "btn sm", onclick: () => { rots().push({ name: "整形外科", subjects: ["整形外科"], from: "", to: "" }); markDirty(); draw(); } }, "＋ 整形外科"),
-      h("button", { class: "btn sm", onclick: () => { rots().push({ name: "胸部外科", subjects: ["循環器", "呼吸器"], from: "", to: "" }); markDirty(); draw(); } }, "＋ 胸部外科"),
-      h("button", { class: "btn sm", onclick: () => { rots().push({ name: "", subjects: [], from: "", to: "" }); markDirty(); draw(); } }, "＋ ほかの科")));
+    box.append(list, h("div", { class: "row", style: "justify-content:flex-end;gap:6px;margin-top:6px" },
+      h("button", { class: "btn sm", onclick: () => { rots().push({ name: "", subjects: [], from: "", to: "" }); markDirty(); draw(); } }, "＋ 予定を足す")));
   };
   draw(); return box;
 };

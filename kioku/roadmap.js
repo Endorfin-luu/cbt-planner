@@ -38,7 +38,8 @@ function items(){
   const ap = plParse(ex); const apply = `${ap.getFullYear() - 1}-11-01`;
   out.push({ id: "apply", date: apply, end: `${ap.getFullYear() - 1}-11-30`, label: "出願", kind: "official", note: "予想（例年11月の約1か月）" });
   out.push({ id: "pass", date: `${ap.getFullYear()}-03-16`, label: "合格発表", kind: "official", note: "予想（例年3月中旬）" });
-  const f = s.focus; if (f && f.until) out.push({ id: "focus", date: f.until, label: `${f.subjects.join("・")}`, kind: "plan", note: "期限つきの重点", edit: v => { f.until = v; } });
+  const f = s.focus; if (f && f.until) out.push(f.auto ? { id: "focus", date: f.until, label: `${f.subjects.join("・")}`, kind: "plan", note: `${f.name}の実習の予習（次の実習に合わせて自動）` }
+    : { id: "focus", date: f.until, label: `${f.subjects.join("・")}`, kind: "plan", note: "期限つきの重点", edit: v => { f.until = v; } });
   const K = kjFinish();
   if (K){
     out.push({ id: "kj", date: K.goal, label: "記述デッキ完走", kind: "plan", note: K.left ? `残り ${K.left}枚 → 1日 ${K.need}枚（ノルマ${K.q}枚なら ${K.finish ? md(K.finish) : "—"}ごろ）` : "完走！", edit: v => { s.kjGoal = v; }, max: ex, anchor: "#pl-set" });
@@ -48,7 +49,7 @@ function items(){
     PB.forEach((p, i) => out.push({ id: `${b}${i}`, date: p.due, label: `${QX_BANKS[b].name} ${i + 1}周目${p.wrongOnly ? "（誤答）" : ""}`, kind: "plan", note: "周回の期限",
       edit: v => { p.due = v; }, min: i > 0 ? PB[i - 1].due : T, max: i < PB.length - 1 ? PB[i + 1].due : ex, anchor: `#pl-bank-${b}` }));
   }
-  for (const r of s.rotations || []) if (r.from && r.to) out.push({ id: "rot" + r.name, date: r.from, end: r.to, label: `実習：${r.name}`, kind: "mine", note: `${md(r.from)}〜${md(r.to)}` });
+  for (const r of s.rotations || []) if (r.from && r.to) out.push({ id: "rot" + r.name + r.from, date: r.from, end: r.to, label: `実習：${r.name}`, kind: "mine", note: `${md(r.from)}〜${md(r.to)}` });
   (s.events ||= []).forEach((e, i) => out.push({ id: "ev" + i, date: e.date, label: e.name, kind: "mine", note: "自分で足した予定", edit: v => { e.date = v; }, del: () => { s.events.splice(i, 1); } }));
   return out.filter(x => x.date).sort((a, b) => a.date.localeCompare(b.date));
 }

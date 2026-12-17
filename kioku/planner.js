@@ -46,14 +46,13 @@ function pl(){
   return p;
 }
 /* 一度だけ（2026/12）：「さとし記述デッキを終わらせる」に合わせる。対象デッキを記述デッキに、QBはノルマから外し、
-   1/15までの重点（整形外科・循環器＝胸部・呼吸器＝胸部）を入れ、ほかのデッキは非表示（カードは残す）。
+   ほかのデッキは非表示（カードは残す）。期限つきの重点は flow.js が実習の日程から決める（次の実習の科を前日までに）。
    記述デッキがまだ読み込まれていないときは何もしない（データの読み込み後にもう一度呼ばれる） */
 function plSetupKijutsu(p){
   const root = typeof deckByName === "function" ? deckByName("さとし記述デッキ") : null; if (!root) return;
   const st = p.settings;
   if (!st.cardDeck) st.cardDeck = root.name;
   st.minDaily = 0;
-  if (!st.focus) st.focus = { subjects: ["整形外科", "循環器", "呼吸器"], until: "2027-01-15" };
   for (const d of rootDecks()) if (d.id !== root.id) d.hidden = true;
   if (st.cardNewDaily > 0) for (const id of subtreeIds(root.id)){ const x = S.decks[id], lim = opts(id).newPerDay; if (lim > 0 && lim < st.cardNewDaily) x.opts = Object.assign({}, x.opts, { newPerDay: st.cardNewDaily }); }
   p.setupKj = Date.now();
@@ -421,7 +420,7 @@ function plFocusPanel(FS, T){
       h("div", { class: "pl-pb", style: "flex:1" }, h("i", { style: `width:${g.tot ? d / g.tot * 100 : 0}%;background:var(--rev)` })),
       h("span", { style: "width:92px;text-align:right;font-variant-numeric:tabular-nums" }, `${d}/${g.tot}`)); });
   return h("div", { class: "panel pl-focus" + (ok ? " pl-done" : "") },
-    h("div", { class: "row" }, h("h2", { style: "margin:0;display:flex;align-items:center;gap:8px" }, ICO("target", 22, "h-ic"), `${plMD(FS.f.until)}までに ${FS.groups.map(g => g.sub).join("・")}`), h("div", { class: "spacer" }),
+    h("div", { class: "row" }, h("h2", { style: "margin:0;display:flex;align-items:center;gap:8px" }, ICO("target", 22, "h-ic"), FS.f.auto ? `${plMD(FS.f.from)}の${FS.f.name}実習までに ${FS.groups.map(g => g.sub).join("・")}` : `${plMD(FS.f.until)}までに ${FS.groups.map(g => g.sub).join("・")}`), h("div", { class: "spacer" }),
       h("span", { class: "small", style: "font-weight:700;font-variant-numeric:tabular-nums" }, `${done}/${FS.tot}枚（${Math.floor(p)}%）`)),
     h("div", { class: "pl-pb", style: "margin-top:10px;height:10px" }, h("i", { style: `width:${p}%;background:var(--rev)` })),
     ...rows,
@@ -770,6 +769,10 @@ function viewPlan(main){
   const fdt = h("input", { type: "date", value: s.focus?.until || "" });
   const saveFocus = () => { const subs = fsub.value.split(/[、,，\s]+/).map(x => x.trim()).filter(Boolean); s.focus = subs.length && fdt.value ? { subjects: subs, until: fdt.value } : null; markDirty(); route(true); };
   fsub.addEventListener("change", saveFocus); fdt.addEventListener("change", saveFocus);
+  // 「次の実習に合わせる」：オンのあいだは flow.js が毎日 focus を次の実習の科・前日の期限に合わせる
+  const fau = h("input", { type: "checkbox", checked: !!s.focusAuto });
+  fsub.disabled = fdt.disabled = !!s.focusAuto; if (s.focusAuto) fsub.style.opacity = fdt.style.opacity = ".6";
+  fau.addEventListener("change", () => { s.focusAuto = fau.checked; if (fau.checked && window.Flow) Flow.syncFocus(); markDirty(); route(true); });
   const rs = h("select", {}, ...[0, 1, 2].map(v => h("option", { value: String(v), selected: s.restPerWeek === v }, `${v}日`))); rs.addEventListener("change", () => { s.restPerWeek = +rs.value; markDirty(); route(true); });
   const groups = {}; for (const ch of plChs("qb")) (groups[ch.group] ||= []).push(ch);
   const rot = h("select", {}, h("option", { value: "" }, "なし"), ...Object.entries(groups).map(([g, list]) => h("optgroup", { label: PL_GROUPS[g] || g }, ...list.map(c => h("option", { value: c.id, selected: s.rot === c.id }, c.name)))));
@@ -794,7 +797,7 @@ function viewPlan(main){
     row("カードの新規ノルマ（枚/日）", "新しく覚え始めるカードの枚数。QBとカードの両方を達成すると連続記録がつながります（0でカードはノルマから外す）", cq),
     row("カードの対象デッキ", "新規ノルマと進み具合を数えるデッキ（サブデッキも含む）", cdSel),
     window.Flow ? row("実習の予定", "期間中は「今日」に実習の欄が出て、「学習 →」がその科の記述から始まる。科は記述デッキのいちばん下の名前", Flow.rotEditor()) : null,
-    row("期限つきの重点目標", "対象デッキの中の科名（、区切り）と期限。「今日」に必要ペースが出て、「学習 →」がその科から始まります", h("div", { class: "row", style: "gap:6px;flex-wrap:wrap;justify-content:flex-end" }, fsub, fdt)),
+    row("期限つきの重点目標", "対象デッキの中の科名（、区切り）と期限。「次の実習に合わせる」なら、次の実習の科をその前日までに（実習が変わると自動で切りかわる）。「今日」に必要ペースが出て、「学習 →」がその科から始まります", h("div", { class: "row", style: "gap:6px;flex-wrap:wrap;justify-content:flex-end" }, h("label", { class: "small", style: "display:flex;gap:4px;align-items:center" }, fau, "次の実習に合わせる"), fsub, fdt)),
     row("週の休み券", "この日数までは休んでも連続記録が切れません", rs),
     row("いま回っている科（実習）", "選ぶと、その科のQB分野別の章を「今日なにやる？」で優先して出します", rot),
     row("いつまで", "この日を過ぎたら自動で解除（空欄ならずっと）", ru)));
