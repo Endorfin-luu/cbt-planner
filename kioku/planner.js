@@ -520,8 +520,15 @@ function viewToday(main){
     const cn = DT.c.n, cNeed = X.stock.left === 0 ? 0 : plNewQuota(T);
     const cSub = X.stock.left === 0 ? `新規カードはすべて学習済み。復習 ${DT.c.r}回 · 残り ${cLeftRev}枚` : cn >= cNeed ? `ノルマ達成！今日は ${DT.c.r}回答えました · 復習の残り ${cLeftRev}枚` : cNewAllowed === 0 ? `あと ${cNeed - cn}枚ですが、デッキの「新規カード/日」の上限に届いていて今日はもう新規が出ません。デッキの⋮ → オプションで上限をノルマ（${cNeed}枚）以上にしてください。` : `あと ${cNeed - cn}枚 · 復習の残り ${cLeftRev}枚（復習も今日中に0にするのがおすすめ）`;
     cRow = quotaRow("cards", `カード新規（${cdk ? cdk.name : "すべてのデッキ"}）`, cn, "枚", X.stock.left === 0 ? s.cardNewDaily : cNeed, cSub, cn >= cNeed && !cLeftRev ? "見る" : "学習 →",
-      () => { const fd = (window.Flow && Flow.nextDeck()) || (FS && !FS.over && FS.left && FS.next); if (fd){ routeParams.did = fd.id; go("study"); } else if (cRoot){ routeParams.did = cRoot; go("study"); } else go("decks"); }, "var(--rev)");
+      () => { const fd = (window.Flow && Flow.nextDeck()) || (FS && !FS.over && FS.left && FS.next) || (window.Flow && Flow.orderNextDeck && Flow.orderNextDeck()); if (fd){ routeParams.did = fd.id; go("study"); } else if (cRoot){ routeParams.did = cRoot; go("study"); } else go("decks"); }, "var(--rev)");
     if (X.stock.left === 0 && DT.c.r > 0) cRow.classList.add("ok");
+    // 復習だけやる：対象デッキ全体（どの科でも）の今日の復習と学習中のカードだけを、新規なしで出す
+    if (cRoot){
+      const nRev = cLeftRev; // 復習＋学習中
+      cRow.append(h("div", { class: "row", style: "margin-top:8px;gap:8px;align-items:center" },
+        h("button", { class: "btn sm" + (nRev && cn < cNeed ? "" : nRev ? " primary" : ""), disabled: !nRev, onclick: () => { routeParams.did = cRoot; routeParams.noNew = 1; go("study"); } }, ICO("repeat", 15), nRev ? ` 復習だけやる（${nRev}枚）` : " 今日の復習は終わり"),
+        h("span", { class: "muted small" }, nRev ? "どの科の復習もまとめて、新規なしで。先に復習を0にしてから「学習 →」で新規へ" : "")));
+    }
     if (plQPlan() && X.stock.left > 0){
       const W = plWeekStat(T), extra = plPlanQuota(T) - plBaseQuota(T);
       cRow.append(h("div", { class: "small", style: "margin-top:6px;font-weight:700" },

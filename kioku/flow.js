@@ -312,6 +312,76 @@ F.rotEditor = () => {
   draw(); return box;
 };
 
+/* ---------- 記述を回す順番と、ノルマどおりに進めたときの見込み ----------
+   順番：科の順番ボード（実習の順に並べてある）→ そのほかの科。新規が残っている科だけ。
+   見込み：今日の残り → 明日からは計画の新規ノルマ（plBaseQuota）で、上の順に埋めていく */
+function orderList(){
+  const ord = S_().subOrder || [], list = subjects().filter(o => o.left > 0);
+  const base = new Map(list.map((o, i) => [o.sub, i]));
+  return list.slice().sort((a, b) => {
+    const ia = ord.indexOf(a.sub), ib = ord.indexOf(b.sub);
+    return (ia < 0 ? 1000 + base.get(a.sub) : ia) - (ib < 0 ? 1000 + base.get(b.sub) : ib);
+  });
+}
+F.orderNextDeck = () => { for (const o of orderList()){ const d = subDeckWithNew([o.sub]); if (d) return d; } return null; };
+function orderPlan(){
+  const T = T_(), list = orderList(); if (!list.length) return [];
+  const doneToday = (() => { try { return (plCardDaysCached()[T] || { n: 0 }).n; } catch(e){ return 0; } })();
+  const q = d => typeof plBaseQuota === "function" ? plBaseQuota(d) : S_().cardNewDaily || 0;
+  let day = T, cap = Math.max(0, (typeof plPlanQuota === "function" ? plPlanQuota(T) : q(T)) - doneToday), guard = 0;
+  const out = [];
+  for (const o of list){
+    let need = o.left, from = null;
+    while (need > 0 && guard++ < 5000){
+      if (cap <= 0){ day = plAdd(day, 1); cap = q(day); continue; }
+      if (!from) from = day;
+      const k = Math.min(cap, need); need -= k; cap -= k;
+    }
+    const r = rots().filter(x => x.to && x.to >= T && (x.subjects || []).includes(o.sub)).sort((a, b) => a.from.localeCompare(b.from))[0] || null;
+    out.push({ o, from: from || day, to: day, rot: r, margin: r ? plDiff(day, r.from) - 1 : null });
+  }
+  return out;
+}
+F.orderPlan = orderPlan;
+function orderPanel(){
+  const rows = orderPlan(); if (!rows.length) return null;
+  const T = T_(), cur = rows[0];
+  const tight = rows.filter(r => r.margin != null && r.margin < 7);
+  const tbl = h("table", { class: "fl-otab" },
+    h("thead", {}, h("tr", {}, ...["", "科", "残り", "ノルマどおりなら", "実習", "余裕"].map(t => h("th", {}, t)))),
+    h("tbody", {}, ...rows.map((r, i) => {
+      const m = r.margin, mc = m == null ? "" : m < 0 ? "bad" : m < 7 ? "warn" : "ok";
+      return h("tr", { class: i === 0 ? "now" : "" },
+        h("td", { class: "muted" }, String(i + 1)),
+        h("td", {}, h("b", {}, r.o.sub), r.o.started ? h("span", { class: "muted small" }, ` ${r.o.started}/${r.o.tot}`) : null),
+        h("td", { class: "num" }, `${r.o.left}枚`),
+        h("td", {}, r.from === r.to ? plMD(r.from) : `${plMD(r.from)}〜${plMD(r.to)}`),
+        h("td", { class: "small" }, r.rot ? `${plMD(r.rot.from)} ${r.rot.name}` : h("span", { class: "muted" }, "—")),
+        h("td", { class: "num " + mc }, m == null ? "" : m < 0 ? `${-m}日おくれ` : `${m}日前`));
+    })));
+  return h("div", { class: "panel", id: "fl-order" },
+    h("div", { class: "row" }, H2("list", "記述を回す順番"), h("div", { class: "spacer" }),
+      h("button", { class: "btn sm", onclick: () => F.board && F.board() }, ICO("board", 15), " 順番を変える")),
+    h("p", { class: "muted small", style: "margin:6px 0 10px" },
+      `実習の順に、上から新規を進めます（「今日」の「学習 →」がこの順に開きます）。日付は今日から計画の新規ノルマどおりに進めた場合。実習のない科は最後。` +
+      (tight.length ? ` 余裕が1週間ない科：${tight.map(r => r.o.sub).join("・")}。` : " どの科も実習の1週間以上前に終わる見込みです。")),
+    h("div", { style: "overflow:auto;max-height:460px" }, tbl),
+    h("p", { class: "muted small", style: "margin:8px 0 0" }, `いまは ${cur.o.sub}（残り${cur.o.left}枚）。復習は毎日、新規は週の枚数でそろえれば、この見込みどおりに進みます。`));
+}
+F.orderPanel = orderPanel;
+(function(){ const st = document.createElement("style"); st.textContent = `
+.fl-otab{width:100%;border-collapse:collapse;font-size:13px}
+.fl-otab th{text-align:left;font-weight:600;color:var(--muted,#888);font-size:12px;padding:4px 6px;border-bottom:1px solid var(--line,#e5e2da);position:sticky;top:0;background:var(--panel,#fff)}
+.fl-otab td{padding:6px;border-bottom:1px solid var(--line,#eee);white-space:nowrap}
+.fl-otab td.num{text-align:right;font-variant-numeric:tabular-nums}
+.fl-otab tr.now td{background:color-mix(in srgb,var(--accent,#2c5aa0) 8%,transparent)}
+.fl-otab td.ok{color:#2f9e57}.fl-otab td.warn{color:#c07a12;font-weight:700}.fl-otab td.bad{color:#d9483b;font-weight:700}`; document.head.append(st); })();
+const origPlan = VIEWS.plan;
+VIEWS.plan = main => {
+  origPlan(main);
+  try { const p = orderPanel(); if (p){ const stack = main.querySelector(".pl-stack"); if (stack) stack.prepend(p); else main.append(p); } } catch(e){ console.warn(e); }
+};
+
 /* ---------- 週間レポート ---------- */
 const monOf = T => { const d = plParse(T); const k = (d.getDay() + 6) % 7; return plAdd(T, -k); };
 function weekReport(mon){
