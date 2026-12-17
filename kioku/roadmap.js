@@ -122,7 +122,7 @@ function gantt(list){
   try {
     const idx = plIndex(plLogs());
     for (const b of PL_BANKS()){
-      const PB = plPlan(b) || []; let from = T; const kids = [];
+      const PB = plPlan(b) || []; let from = plQbFrom(T); const kids = [];
       PB.forEach((p, i) => {
         const st = plRound(idx, b, i + 1), pct = st.tot ? Math.round(st.done / st.tot * 100) : 0;
         const bb = bar(from, p.due, `${i + 1}周目${p.wrongOnly ? "（誤答）" : ""}`, b === "qb" ? "#2c6fb7" : "#1f8a70", `${QX_BANKS[b].name} ${i + 1}周目${p.wrongOnly ? "（前の周回の誤答だけ）" : ""}：〜${md(p.due)}　${st.done}/${st.tot}問（${pct}%）`);
