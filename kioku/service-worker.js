@@ -1,5 +1,5 @@
 // Kioku 用。スコープは /cbt-planner/kioku/。ネットワーク優先（オフライン時はキャッシュ）。
-const CACHE = 'kioku-v34';
+const CACHE = 'kioku-v35';
 const PRECACHE = [
   '/cbt-planner/kioku/',
   '/cbt-planner/kioku/index.html',

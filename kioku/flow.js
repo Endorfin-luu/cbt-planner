@@ -61,16 +61,16 @@ F.activeRot = activeRot;
 F.nextRot = nextRot;
 
 /* ---------- 実習の日程表（clerkship.js）を取り込む ----------
-   settings.clerk = { year, han }：取り込んだ班。settings.focusAuto = true のあいだは、
+   settings.clerk = { year, han, n4 }：取り込んだ班と、内科4 で先に回る科（"心療"／"感染"／"" は分けない）。settings.focusAuto = true のあいだは、
    「期限つきの重点」を「次の実習の科を、その実習が始まる前日までに」に毎日合わせる */
 const CLERK_OLD = new Set(["整形外科", "胸部外科"]); // 日程が出る前に仮で入れていた分
-F.clerkApply = han => {
+F.clerkApply = (han, n4 = "") => {
   if (!window.Clerk) return 0;
-  const s = S_(), gen = Clerk.rotationsOf(han), names = new Set(gen.map(r => r.name));
+  const s = S_(), gen = Clerk.rotationsOf(han, { n4 }), names = new Set(gen.map(r => r.name));
   // 前に取り込んだ分・仮の整形/胸外・同じ名前のものは入れ替える。自分で足したほかの予定は残す
   s.rotations = rots().filter(r => !r.clerk && !names.has(r.name) && !CLERK_OLD.has(r.name)).concat(gen)
     .sort((a, b) => (a.from || "9").localeCompare(b.from || "9"));
-  s.clerk = { year: Clerk.year, han };
+  s.clerk = { year: Clerk.year, han, n4 };
   // 科の順番ボード：実習で回る順に並べ直す（ほかの科はそのあと、今までの順のまま）
   const ord = []; for (const r of s.rotations) for (const x of r.subjects || []) if (!ord.includes(x)) ord.push(x);
   s.subOrder = ord.concat((s.subOrder || []).filter(x => !ord.includes(x)));
@@ -80,10 +80,23 @@ F.clerkApply = han => {
 /** 一度だけ（2026/12）：日程が出たので 15班 の予定を入れ、1/15までの「整形・循環器・呼吸器」の重点をやめて次の実習に合わせる。
     データの読み込み前（対象デッキがまだ無い）は何もしない */
 function ensureClerk(){
-  const s = S_(); if (s.clerk || !window.Clerk || !plCardDeck()) return;
-  if (s.focus && !s.focus.auto) s.focusPrev = s.focus; // 前の重点は控えておく
-  F.clerkApply(15);
-  s.focusAuto = true;
+  const s = S_(); if (!window.Clerk || !plCardDeck()) return;
+  if (!s.clerk){
+    if (s.focus && !s.focus.auto) s.focusPrev = s.focus; // 前の重点は控えておく
+    F.clerkApply(15, "心療");
+    s.focusAuto = true;
+    return;
+  }
+  // 一度だけ（2026/12/18）：15班は 内科4 を「心療内科（1週目）→ 感染症内科（2週目）」に分ける。
+  // 入れ直さずに 内科4 の1件だけを置きかえる（自分で直したほかの予定はそのまま）
+  if (s.clerk.n4 === undefined){
+    const n4 = s.clerk.han === 15 ? "心療" : "";
+    if (n4){
+      const split = Clerk.rotationsOf(s.clerk.han, { n4 }).filter(r => r.code === "心療" || r.code === "感染");
+      s.rotations = rots().filter(r => !(r.clerk && r.code === "内科4")).concat(split).sort((a, b) => (a.from || "9").localeCompare(b.from || "9"));
+    }
+    s.clerk.n4 = n4; F.refresh(); markDirty();
+  }
 }
 /** 次の実習（科があるもの）。始まる前日が期限 */
 function autoFocus(T = T_()){
@@ -264,10 +277,12 @@ F.rotEditor = () => {
     const s = S_(), T = T_();
     if (window.Clerk){
       const sel = h("select", {}, ...Clerk.hans.map(n => h("option", { value: String(n), selected: (s.clerk?.han || 15) === n }, `${n}班`)));
+      const n4 = s.clerk?.n4 ?? "心療";
+      const n4sel = h("select", { title: "心療内科と感染症内科は班を2つに分けて1週ずつ" }, ...[["心療", "心療内科が先"], ["感染", "感染症内科が先"], ["", "内科4を分けない"]].map(([v, t]) => h("option", { value: v, selected: n4 === v }, t)));
       box.append(h("div", { class: "row", style: "gap:6px;justify-content:flex-end;flex-wrap:wrap;margin-bottom:8px" },
-        h("span", { class: "small muted" }, s.clerk ? `${Clerk.year}年の日程表（${s.clerk.han}班）を入れています` : `${Clerk.year}年の日程表から入れる`), sel,
+        h("span", { class: "small muted" }, s.clerk ? `${Clerk.year}年の日程表（${s.clerk.han}班）を入れています` : `${Clerk.year}年の日程表から入れる`), sel, n4sel,
         h("button", { class: "btn sm", onclick: () => confirmDlg(`${sel.value}班の日程（${Clerk.year}年1/18〜12/24）で実習の予定を入れ直しますか？自分で足したほかの予定は残ります。`, "入れ直す").then(ok => {
-          if (!ok) return; const n = F.clerkApply(+sel.value); F.syncFocus(); toast(`${sel.value}班の実習 ${n}件を入れました`); draw(); }) }, "この班の日程を入れる")));
+          if (!ok) return; const n = F.clerkApply(+sel.value, n4sel.value); F.syncFocus(); toast(`${sel.value}班の実習 ${n}件を入れました`); draw(); }) }, "この班の日程を入れる")));
     }
     const list = h("div", { style: "max-height:340px;overflow:auto" });
     rots().forEach((r, i) => {
