@@ -76,7 +76,7 @@ function rollMissions(){
   const x = X(), t = today(), s = plS();
   if (!x.mis || x.mis.day !== t){
     const r = rng("mis:" + t), list = [];
-    const quota = s.cardNewDaily > 0 ? s.cardNewDaily : 0;
+    const quota = typeof plPlanQuota === "function" && typeof plQPlan === "function" && plQPlan() ? plPlanQuota(plToday()) : s.cardNewDaily > 0 ? s.cardNewDaily : 0; // 土日の取り返しも入れたその日のノルマ
     list.push(quota ? newMis("goal", quota, { coins: 40, tk: 4 }) : newMis("ans", 40, { coins: 40, tk: 4 }));
     const pool = [["ans", [30, 50, 80]], ["rev", [15, 25, 40]], ["combo", [20, 30, 40]], ["am", [10, 20]], ["pet", [3, 5]], ["feed", [1]]];
     if (G.ensure().evo >= 1) pool.push(["trip", [1]]);

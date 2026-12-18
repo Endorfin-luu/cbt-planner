@@ -130,7 +130,7 @@ const PL_BASIC = ["基礎", "免疫学", "分子生物学", "微生物学", "生
 let plSkipCache = { key: "", set: new Set() };
 function plSkipIds(){
   const s = pl().settings, d = plCardDeck(); if (!s.kjSkipBasic || !d) return new Set();
-  const key = d.id + ":" + Object.keys(S.decks).length;
+  const key = d.id + ":" + Object.keys(S.decks).length + ":" + Object.values(S.decks).reduce((a, x) => a + (x.name || "").length, 0); // デッキ名を変えたら作り直す
   if (plSkipCache.key !== key){
     const set = new Set();
     for (const id of subtreeIds(d.id)){ const x = S.decks[id]; if (x && x.name.split("::").some(p => PL_BASIC.includes(p))) set.add(id); }
@@ -157,6 +157,7 @@ function plCardStock(){
   const ids = plCardIds(); let tot = 0, seen = 0, mature = 0, left = 0;
   for (const c of Object.values(S.cards)){
     if (ids && !ids.has(c.did)) continue;
+    if (c.type === 0 && c.queue === -1) continue; // 一時停止した新規は数えない（回す順番・科ごとの流れと同じ）
     tot++;
     if (c.type === 0) left++; else { seen++; if (c.type === 2 && c.ivl >= 21) mature++; }
   }
@@ -210,7 +211,8 @@ function plBaseQuota(d){
   return Math.max(0, (plIsWE(d) ? row.we : row.wd) | 0);
 }
 let plCDCache = { n: -1, v: null };
-function plCardDaysCached(){ if (plCDCache.n !== S.revlog.length || !plCDCache.v){ plCDCache = { n: S.revlog.length, v: plCardDays() }; } return plCDCache.v; }
+// 記録の数と最後の1件、対象デッキで見分ける（元に戻す→別のカードを答える、で数が同じでも中身が変わるため）
+function plCardDaysCached(){ const k = S.revlog.length + ":" + (S.revlog.length ? S.revlog[S.revlog.length - 1].id + S.revlog[S.revlog.length - 1].cid : 0) + ":" + (pl().settings.cardDeck || "") + ":" + !!pl().settings.kjSkipBasic; if (plCDCache.n !== k || !plCDCache.v){ plCDCache = { n: k, v: plCardDays() }; } return plCDCache.v; }
 /** その日のノルマ（予定＋土日の取り返し） */
 function plPlanQuota(d){
   const base = plBaseQuota(d);
@@ -249,6 +251,12 @@ function plSyncQuota(){
     s.qbStart = "2028-02-01";
     if (Array.isArray(s.quotaPlan) && !s.quotaPlan.some(r => r.from === "2028-02-01")){ const last = s.quotaPlan.at(-1); s.quotaPlan.push({ from: "2028-02-01", wd: last.wd, we: last.we, qb: 40 }); s.quotaPlan.sort((a, b) => a.from.localeCompare(b.from)); }
     s.qbPlan2028 = Date.now(); markDirty();
+  }
+  // 一度だけ（2026/12/18）：ゴーストを計画の始まり（12/18）にそろえる。それまでにはじめた枚数から、計画どおりに進む自分
+  if (!s.ghostPlan && plCardDeck() && plQPlan()){
+    const ids = plCardIds(), st = plParse(plQPlan()[0].from), t0 = dayStartTs(Math.round(Date.UTC(st.getFullYear(), st.getMonth(), st.getDate()) / DAY)), seen = new Set(); let base = 0;
+    for (const r of S.revlog){ if (r.id >= t0) break; if (seen.has(r.cid)) continue; seen.add(r.cid); const c = S.cards[r.cid]; if (c && (!ids || ids.has(c.did))) base++; }
+    s.ghost = { from: plQPlan()[0].from, base, perDay: s.cardNewDaily }; s.ghostPlan = Date.now(); markDirty();
   }
   // 一度だけ（2026/12/18）：基礎医学は国試に出ないので計画から外す（計画の設定のチェックで戻せる）
   if (s.kjSkipBasic === undefined && plCardDeck()){ s.kjSkipBasic = true; plSkipCache.key = ""; markDirty(); }

@@ -163,7 +163,7 @@ function startedIn(rootIds, upTo = Infinity){ // upTo: タイムスタンプ（�
 }
 function ghost(){
   const root = plCardDeck(), s = S_(); if (!root || !(s.cardNewDaily > 0)) return null;
-  const ids = subtreeIds(root.id);
+  const ids = plCardIds() || subtreeIds(root.id); // 計画から外したデッキ（基礎医学など）は数えない
   let g = s.ghost;
   if (!g){ // はじめて学習した日から、毎日ノルマどおりに進めた自分
     const first = S.revlog.find(r => { const c = S.cards[r.cid]; return c && ids.has(c.did); });
@@ -171,7 +171,10 @@ function ghost(){
     g = { from: qxYmd(dayOf(first.id)), base: 0, perDay: s.cardNewDaily };
   }
   const T = T_(), days = Math.max(0, plDiff(g.from, T) + 1), rest = Math.floor(days / 7) * (s.restPerWeek || 0);
-  const expect = g.base + g.perDay * Math.max(0, days - rest);
+  let expect;
+  if (typeof plQPlan === "function" && plQPlan()){ // 時期で変わるノルマのときは、その日ごとの枚数どおりに進む自分
+    expect = g.base; for (let d = g.from, i = 0; d <= T && i < 4000; d = plAdd(d, 1), i++) expect += plBaseQuota(d);
+  } else expect = g.base + g.perDay * Math.max(0, days - rest);
   let actual = 0; for (const c of Object.values(S.cards)) if (ids.has(c.did) && c.type !== 0 && c.queue !== -1) actual++;
   return { g, expect, actual, diff: actual - expect, days };
 }

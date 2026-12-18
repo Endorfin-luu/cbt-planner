@@ -77,7 +77,8 @@ function extra(main){
   /* ---------- 完走の見込み ---------- */
   const td = targetDeck();
   if (td){
-    const ids = subtreeIds(td.id); let tot = 0, left = 0;
+    const pid = (() => { try { return plCardDeck()?.id === td.id ? plCardIds() : null; } catch(e){ return null; } })(); // 計画から外したデッキ（基礎医学など）は数えない
+    const ids = pid || subtreeIds(td.id); let tot = 0, left = 0;
     for (const c of Object.values(S.cards)) if (ids.has(c.did) && c.queue !== -1){ tot++; if (c.type === 0) left++; }
     const tset = new Set(Object.values(S.cards).filter(c => ids.has(c.did)).map(c => c.id));
     const f2 = new Map(); for (const r of S.revlog) if (tset.has(r.cid) && !f2.has(r.cid)) f2.set(r.cid, r.id);
@@ -89,7 +90,7 @@ function extra(main){
       tile(`${tot - left} / ${tot}`, "はじめたカード", pct(tot - left, tot)),
       tile(left + "枚", "残りの新規"),
       tile(finish(p7 / 7), "いまのペースだと", `7日平均 ${(p7 / 7).toFixed(1)}枚/日`),
-      quota ? tile(finish(quota), `毎日${quota}枚なら`) : null,
+      (() => { try { if (pid && plQPlan()){ const d = plFinishByPlan(left, plToday()); return tile(d ? fmtDate(plParse(d).getTime()) : "—", "計画のノルマどおりなら", "時期で変わる新規ノルマ"); } } catch(e){} return quota ? tile(finish(quota), `毎日${quota}枚なら`) : null; })(),
       tile(finish(30), "毎日30枚なら")));
   }
 
