@@ -1747,6 +1747,7 @@ function deckMenu(anchor, d){
     { label: "オプション", run: () => deckOptions(d) },
     { label: "カードを閲覧", run: () => { routeParams.search = `deck:"${d.name}"`; go("browse"); } },
     { label: "CSVで書き出す", run: () => exportCSV(d.id) },
+    { label: "Ankiで書き出す（.apkg）", run: () => exportApkgDialog(d.id) },
     ...(!parentName(d.name) ? [{ label: d.hidden ? "表示する" : "非表示にする（カードは残す）", run: () => { if (d.hidden) delete d.hidden; else d.hidden = true; d.mod = Date.now(); markDirty(); route(true); toast(d.hidden ? `「${d.name}」を非表示にしました。デッキ一覧のいちばん下から戻せます` : "表示しました"); } }] : []),
     { label: "削除", danger: true, run: () => deleteDeck(d) }
   ]);
@@ -3010,6 +3011,240 @@ function exportCSV(did){
   const lines = ["#separator:tab", "#html:true", "#tags column:3"];
   for (const nid of nids){ const n = S.notes[nid]; if (n) lines.push([n.f[0], n.f[1], n.tags.join(" ")].map(q).join("\t")); }
   offerFile(`${S.decks[did].name.replace(/::/g, "_")}.txt`, lines.join("\n"), "text/plain");
+}
+/* ---------- Ankiへ書き出す（.apkg） ----------
+   選んだデッキとそのサブデッキを、Anki デスクトップでそのまま開ける .apkg（collection.anki2・スキーマ11）にする。
+   ノートタイプ（テンプレートとCSS）・画像・サブデッキ・タグを入れる。GUID はノートごとに決まっているので、
+   同じデッキをもう一度書き出して取り込むと、Anki 側では重複せずに更新される。 */
+const ANKI_CARD_CSS = `.card{font-family:-apple-system,BlinkMacSystemFont,"Hiragino Sans","Hiragino Kaku Gothic ProN","Noto Sans JP","Yu Gothic",Meiryo,sans-serif;font-size:20px;line-height:1.75;text-align:center;color:#1f2328;background-color:#fff;overflow-wrap:anywhere}
+.card.nightMode,.nightMode .card,.night_mode .card{color:#e6e6e6;background-color:#1e1e1e}
+img{max-width:100%;height:auto;border-radius:4px}
+hr#answer{border:0;border-top:1px solid rgba(127,127,127,.35);margin:22px 0}
+.extra{font-size:.85em;opacity:.85;margin-top:18px}
+ul,ol{text-align:left;display:inline-block}
+table{margin:0 auto;border-collapse:collapse} td,th{border:1px solid rgba(127,127,127,.4);padding:4px 8px}
+.cloze{color:#3d7be0;font-weight:700}
+.nightMode .cloze,.night_mode .cloze{color:#7aa7f0}
+.kj-q,.kj-body{text-align:left}
+.kj-ans b{color:#e5484d}
+.kj-src{font-size:.7em;opacity:.65;text-align:left;margin-top:8px}`;
+const ANKI_IO_FRONT = `{{#Header}}<div>{{Header}}</div>{{/Header}}
+<div style="display: none">{{cloze:Occlusion}}</div>
+<div id="err"></div>
+<div id="image-occlusion-container">
+    {{Image}}
+    <canvas id="image-occlusion-canvas"></canvas>
+</div>
+<script>
+try {
+    anki.imageOcclusion.setup();
+} catch (exc) {
+    document.getElementById("err").innerHTML = \`Error loading image occlusion. Is your Anki version up to date?<br><br>\${exc}\`;
+}
+<\/script>`;
+const ANKI_IO_BACK = ANKI_IO_FRONT + `
+<div><button id="toggle">Toggle Masks</button></div>
+{{#Back Extra}}<div>{{Back Extra}}</div>{{/Back Extra}}`;
+const ANKI_IO_CSS = `#image-occlusion-canvas{--inactive-shape-color:#ffeba2;--active-shape-color:#ff8e8e;--inactive-shape-border:1px #212121;--active-shape-border:1px #212121;--highlight-shape-color:#ff8e8e00;--highlight-shape-border:1px #ff8e8e}
+.card{font-family:arial;font-size:20px;text-align:center;color:black;background-color:white}`;
+/** Kioku の組み込みノートタイプを Anki のノートタイプにする（id は固定。もう一度書き出しても同じノートタイプになる） */
+function ankiBuiltinModels(){
+  const F = k => NOTE_TYPES[k].fields;
+  const fld = (f, a = "") => `{{${f}}}${a}`;
+  return {
+    basic: { id: 1766000000001, name: "Kioku 基本", fields: F("basic"), tmpls: [{ name: "カード 1", q: fld("表面"), a: `{{FrontSide}}\n<hr id=answer>\n{{裏面}}` }], css: ANKI_CARD_CSS },
+    reverse: { id: 1766000000002, name: "Kioku 基本（逆方向カード付き）", fields: F("reverse"), tmpls: [
+      { name: "カード 1", q: "{{表面}}", a: `{{FrontSide}}\n<hr id=answer>\n{{裏面}}` },
+      { name: "カード 2", q: "{{裏面}}", a: `{{FrontSide}}\n<hr id=answer>\n{{表面}}` }], css: ANKI_CARD_CSS },
+    type: { id: 1766000000003, name: "Kioku 基本（答えを入力）", fields: F("type"), tmpls: [{ name: "カード 1", q: "{{表面}}\n<br>\n{{type:裏面}}", a: `{{表面}}\n<hr id=answer>\n{{type:裏面}}` }], css: ANKI_CARD_CSS },
+    cloze: { id: 1766000000004, name: "Kioku 穴埋め", cloze: true, fields: F("cloze"), tmpls: [{ name: "穴埋め", q: "{{cloze:テキスト}}", a: `{{cloze:テキスト}}\n{{#補足}}<div class="extra">{{補足}}</div>{{/補足}}` }], css: ANKI_CARD_CSS },
+    io: { id: 1766000000005, name: "Kioku 画像穴埋め", cloze: true, io: true, fields: ["Occlusion", "Image", "Header", "Back Extra", "Comments"], tmpls: [{ name: "Image Occlusion", q: ANKI_IO_FRONT, a: ANKI_IO_BACK }], css: ANKI_IO_CSS },
+    kijutsu: { id: 1766000000006, name: "Kioku 記述", fields: ["問い", "答えと解説", "出典", "メモ"], tmpls: [{ name: "記述",
+      q: `<div class="kj-q">{{問い}}</div>`,
+      a: `<div class="kj-q">{{問い}}</div>\n<hr id=answer>\n<div class="kj-body">{{答えと解説}}</div>\n{{#出典}}<div class="kj-src">{{出典}}</div>{{/出典}}\n{{#メモ}}<div class="extra">{{メモ}}</div>{{/メモ}}` }], css: ANKI_CARD_CSS }
+  };
+}
+/** Anki のノートの並べ替え用チェックサム（最初のフィールドの文字だけの SHA-1 の先頭8桁） */
+function sha1Hex(str){
+  const b = new TextEncoder().encode(str), len = b.length, words = new Uint32Array(((len + 8 >> 6) + 1) * 16);
+  for (let i = 0; i < len; i++) words[i >> 2] |= b[i] << (24 - (i & 3) * 8);
+  words[len >> 2] |= 0x80 << (24 - (len & 3) * 8); words[words.length - 1] = len * 8;
+  let h0 = 0x67452301, h1 = 0xefcdab89, h2 = 0x98badcfe, h3 = 0x10325476, h4 = 0xc3d2e1f0; const w = new Uint32Array(80);
+  for (let o = 0; o < words.length; o += 16){
+    for (let t = 0; t < 80; t++) w[t] = t < 16 ? words[o + t] : ((x => x << 1 | x >>> 31)(w[t-3] ^ w[t-8] ^ w[t-14] ^ w[t-16]));
+    let a = h0, b2 = h1, c = h2, d = h3, e = h4;
+    for (let t = 0; t < 80; t++){
+      const f = t < 20 ? (b2 & c | ~b2 & d) + 0x5a827999 : t < 40 ? (b2 ^ c ^ d) + 0x6ed9eba1 : t < 60 ? (b2 & c | b2 & d | c & d) + 0x8f1bbcdc : (b2 ^ c ^ d) + 0xca62c1d6;
+      const tmp = ((a << 5 | a >>> 27) + f + e + w[t]) >>> 0; e = d; d = c; c = (b2 << 30 | b2 >>> 2) >>> 0; b2 = a; a = tmp;
+    }
+    h0 = h0 + a >>> 0; h1 = h1 + b2 >>> 0; h2 = h2 + c >>> 0; h3 = h3 + d >>> 0; h4 = h4 + e >>> 0;
+  }
+  return [h0, h1, h2, h3, h4].map(x => x.toString(16).padStart(8, "0")).join("");
+}
+function ankiStripHtml(html){ return decodeEnt(String(html || "").replace(/<style[\s\S]*?<\/style>|<script[\s\S]*?<\/script>/gi, "").replace(/<br\s*\/?>/gi, " ").replace(/<[^>]*>/g, "")).replace(/\s+/g, " ").trim(); }
+const ankiNum = (x, d = 0) => Number.isFinite(+x) ? Math.round(+x) : d;
+/** 画像穴埋めのマスクを Anki（23.10 以降）の {{c1::image-occlusion:rect:...}} の形にする */
+function ankiOcclusion(note){
+  const oi = (note.io?.mode || "hideAll") === "hideAll" ? ":oi=1" : "";
+  const r = v => String(Math.round(v * 10000) / 10000);
+  return (note.io?.masks || []).map(m => `{{c${m.g}::image-occlusion:rect:left=${r(m.x)}:top=${r(m.y)}:width=${r(m.w)}:height=${r(m.h)}${oi}}}`).join("<br>");
+}
+async function buildApkg(did, { withSched = false } = {}, prog = async () => {}){
+  await prog("ライブラリを読み込み中…");
+  const SQL = await ensureAnkiLibs();
+  const sub = subtreeIds(did);
+  const cards = Object.values(S.cards).filter(c => sub.has(c.did) && S.notes[c.nid]);
+  const nids = [...new Set(cards.map(c => c.nid))];
+  if (!nids.length) throw new Error("このデッキにはカードがありません。");
+  const now = Date.now(), nowS = Math.floor(now / 1000);
+  // ノートタイプ
+  const builtin = ankiBuiltinModels(), models = {}, modelOf = {};
+  const midNum = id => { const n = Number(id); return Number.isSafeInteger(n) && n > 0 ? n : 1766000000000 + (hash32(String(id)) % 1e8); };
+  for (const nid of nids){
+    const n = S.notes[nid];
+    let m;
+    if (n.type === "anki"){
+      const sm = S.models[n.mid]; if (!sm) continue;
+      m = { id: midNum(n.mid), name: sm.name || "Anki", cloze: !!sm.cloze, sortf: sm.sortf || 0, fields: sm.fields, tmpls: sm.tmpls, css: sm.css || "" };
+    } else m = builtin[n.type] || builtin.basic;
+    models[m.id] = m; modelOf[nid] = m;
+  }
+  // デッキ（親デッキも全部入れる。id 1 は Anki の「Default」）
+  const deckIds = new Map();
+  const deckNameOf = c => S.decks[c.did].name;
+  const allDeckNames = new Set();
+  for (const id of sub){ const parts = S.decks[id].name.split("::"); for (let i = 1; i <= parts.length; i++) allDeckNames.add(parts.slice(0, i).join("::")); }
+  const deckIdFor = name => { if (!deckIds.has(name)) deckIds.set(name, midNum("deck:" + name) + deckIds.size); return deckIds.get(name); };
+  for (const name of [...allDeckNames].sort()) deckIdFor(name);
+  // データベース
+  await prog("データベースを作成中…");
+  const db = new SQL.Database();
+  try {
+    db.exec(`CREATE TABLE col (id integer primary key, crt integer not null, mod integer not null, scm integer not null, ver integer not null, dty integer not null, usn integer not null, ls integer not null, conf text not null, models text not null, decks text not null, dconf text not null, tags text not null);
+CREATE TABLE notes (id integer primary key, guid text not null, mid integer not null, mod integer not null, usn integer not null, tags text not null, flds text not null, sfld integer not null, csum integer not null, flags integer not null, data text not null);
+CREATE TABLE cards (id integer primary key, nid integer not null, did integer not null, ord integer not null, mod integer not null, usn integer not null, type integer not null, queue integer not null, due integer not null, ivl integer not null, factor integer not null, reps integer not null, lapses integer not null, left integer not null, odue integer not null, odid integer not null, flags integer not null, data text not null);
+CREATE TABLE revlog (id integer primary key, cid integer not null, usn integer not null, ease integer not null, ivl integer not null, lastIvl integer not null, factor integer not null, time integer not null, type integer not null);
+CREATE TABLE graves (usn integer not null, oid integer not null, type integer not null);
+CREATE INDEX ix_notes_usn on notes (usn); CREATE INDEX ix_cards_usn on cards (usn); CREATE INDEX ix_revlog_usn on revlog (usn);
+CREATE INDEX ix_cards_nid on cards (nid); CREATE INDEX ix_cards_sched on cards (did, queue, due); CREATE INDEX ix_revlog_cid on revlog (cid); CREATE INDEX ix_notes_csum on notes (csum);`);
+    // 復習の期日は「crt の日から何日目か」。今日の10年前を crt にする（Anki が取り込むときに自分のコレクションの日付に直す）
+    const crtDay = today() - 3650, crt = Math.floor(dayStartTs(crtDay) / 1000);
+    const deckJson = (id, name) => ({ id, name, mod: nowS, usn: -1, desc: "", dyn: 0, conf: 1, collapsed: false, browserCollapsed: true, extendNew: 0, extendRev: 0, newToday: [0, 0], revToday: [0, 0], lrnToday: [0, 0], timeToday: [0, 0] });
+    const decksJ = { 1: deckJson(1, "Default") }; for (const [name, id] of deckIds) decksJ[id] = deckJson(id, name);
+    const dconf = { 1: { id: 1, name: "Default", mod: 0, usn: 0, maxTaken: 60, autoplay: true, timer: 0, replayq: true, dyn: false,
+      new: { bury: false, delays: [1, 10], initialFactor: 2500, ints: [1, 4, 0], order: 1, perDay: 20 },
+      rev: { bury: false, ease4: 1.3, ivlFct: 1, maxIvl: 36500, perDay: 200, hardFactor: 1.2 },
+      lapse: { delays: [10], leechAction: 1, leechFails: 8, minInt: 1, mult: 0 } } };
+    const modelsJ = {};
+    for (const m of Object.values(models)){
+      const fields = m.fields.map(x => x || "");
+      modelsJ[m.id] = { id: m.id, name: m.name, type: m.cloze ? 1 : 0, mod: nowS, usn: -1, sortf: m.sortf || 0, did: null, tags: [], vers: [],
+        flds: fields.map((name, ord) => ({ name, ord, sticky: false, rtl: false, font: "Arial", size: 20, description: "", plainText: false, collapsed: false, excludeFromSearch: false })),
+        tmpls: m.tmpls.filter(Boolean).map((t, ord) => ({ name: t.name || "カード " + (ord + 1), ord, qfmt: t.q || "", afmt: t.a || "", bqfmt: "", bafmt: "", did: null, bfont: "", bsize: 0 })),
+        css: m.css || "", latexPre: "\\documentclass[12pt]{article}\n\\special{papersize=3in,5in}\n\\usepackage[utf8]{inputenc}\n\\usepackage{amssymb,amsmath}\n\\pagestyle{empty}\n\\setlength{\\parindent}{0in}\n\\begin{document}\n", latexPost: "\\end{document}", latexsvg: false,
+        req: m.cloze ? [[0, "any", [0]]] : m.tmpls.filter(Boolean).map((t, ord) => [ord, "any", fields.map((f, i) => (t.q || "").includes(f) ? i : -1).filter(i => i >= 0)]),
+        ...(m.io ? { originalStockKind: 6 } : {}) };
+    }
+    const conf = { activeDecks: [1], curDeck: 1, newSpread: 0, collapseTime: 1200, timeLim: 0, estTimes: true, dueCounts: true, curModel: null, nextPos: 1, sortType: "noteFld", sortBackwards: false, addToCur: true, schedVer: 2, dayLearnFirst: false };
+    db.run("INSERT INTO col VALUES (1,?,?,?,11,0,0,0,?,?,?,?,'{}')", [crt, now, now, JSON.stringify(conf), JSON.stringify(modelsJ), JSON.stringify(decksJ), JSON.stringify(dconf)]);
+    // ノート
+    await prog("ノートを書き出し中…");
+    db.exec("BEGIN");
+    const insN = db.prepare("INSERT INTO notes VALUES (?,?,?,?,-1,?,?,?,?,0,'')");
+    const noteId = new Map(); let idSeq = now; const refs = new Set(); let k = 0;
+    for (const nid of nids){
+      const n = S.notes[nid], m = modelOf[nid]; if (!m) continue;
+      let f;
+      if (n.type === "io") f = [ankiOcclusion(n), n.f[0] || "", n.f[1] || "", n.f[2] || "", ""];
+      else { f = m.fields.map((_, i) => String(n.f[i] ?? "")); }
+      for (const fv of f) for (const mm of fv.matchAll(/<img[^>]*?\ssrc\s*=\s*["']?([^"'>]+)/gi)){ const s = decodeEnt(mm[1]); if (!/^[a-z][a-z0-9+.-]*:|^\/\//i.test(s)) refs.add(s); }
+      const id = Math.max(idSeq + 1, n.created || 0); idSeq = id; noteId.set(nid, id);
+      const sf = ankiStripHtml(f[m.sortf || 0] || ""), first = ankiStripHtml(f[0] || "");
+      const tags = (n.tags || []).map(t => String(t).replace(/\s+/g, "_")).filter(Boolean);
+      insN.run([id, n.guid || "kioku-" + n.id, m.id, Math.floor((n.mod || now) / 1000), tags.length ? " " + tags.join(" ") + " " : "", f.join("\x1f"), sf, parseInt(sha1Hex(first).slice(0, 8), 16)]);
+      if (++k % 1000 === 0) await prog(`ノートを書き出し中… ${k} / ${nids.length}`);
+    }
+    insN.free();
+    // カード
+    await prog("カードを書き出し中…");
+    const insC = db.prepare("INSERT INTO cards VALUES (?,?,?,?,?,-1,?,?,?,?,?,?,?,?,0,0,?,?)");
+    const cardId = new Map(); let pos = 0;
+    cards.sort((a, b) => (a.pos || 0) - (b.pos || 0));
+    for (const c of cards){
+      if (!noteId.has(c.nid)) continue;
+      const id = ++idSeq; cardId.set(c.id, id);
+      let type = 0, queue = 0, due = ++pos, ivl = 0, factor = 0, reps = 0, lapses = 0, left = 0, data = "";
+      if (withSched && c.type > 0){
+        ivl = Math.max(0, ankiNum(c.ivl)); factor = ankiNum(c.factor, 2500) || 2500; reps = ankiNum(c.reps); lapses = ankiNum(c.lapses);
+        if (c.type === 2){ type = 2; queue = 2; due = Math.max(0, ankiNum(c.due) - crtDay); ivl = Math.max(1, ivl); }
+        else { type = c.type === 3 ? 3 : 1; queue = 1; due = Math.floor(ankiNum(c.due, now) / 1000); left = 1001; }
+        if (c.fsrs && c.fsrs.s && c.fsrs.d) data = JSON.stringify({ s: Math.round(c.fsrs.s * 1e4) / 1e4, d: Math.round(c.fsrs.d * 1e3) / 1e3, ...(c.fsrs.last ? { lrt: Math.floor(c.fsrs.last / 1000) } : {}) });
+      }
+      if (c.queue === -1) queue = -1;
+      else if (withSched && (c.queue === -2 || c.queue === -3)) queue = c.queue;
+      insC.run([id, noteId.get(c.nid), deckIdFor(deckNameOf(c)), ankiNum(c.ord), Math.floor((c.mod || now) / 1000), type, queue, due, ivl, factor, reps, lapses, left, (c.flag || 0) & 7, data]);
+    }
+    insC.free();
+    // 復習履歴
+    if (withSched){
+      const insR = db.prepare("INSERT OR IGNORE INTO revlog VALUES (?,?,-1,?,?,?,?,?,?)");
+      for (const r of S.revlog) if (cardId.has(r.cid) && r.ease >= 1 && r.ease <= 4) insR.run([ankiNum(r.id), cardId.get(r.cid), r.ease, ankiNum(r.ivl), ankiNum(r.lastIvl), ankiNum(r.factor), Math.max(0, Math.min(60000, ankiNum(r.time))), Math.min(3, Math.max(0, ankiNum(r.type)))]);
+      insR.free();
+    }
+    db.exec("COMMIT");
+    const colBytes = db.export();
+    // 画像
+    const zip = new JSZip(); zip.file("collection.anki2", colBytes);
+    const mediaMap = {}; let mi = 0, missing = 0; const names = [...refs];
+    for (let i = 0; i < names.length; i++){
+      if (i % 20 === 0) await prog(`画像をまとめています… ${i + 1} / ${names.length}`);
+      const name = names[i];
+      let b = await idbGet(name); if (!b) b = await fsDownloadMedia(name); if (!b) b = await getMediaBlob(name);
+      if (!b){ missing++; continue; }
+      zip.file(String(mi), new Uint8Array(await b.arrayBuffer())); mediaMap[mi++] = name;
+    }
+    zip.file("media", JSON.stringify(mediaMap));
+    await prog("ファイルを圧縮中…");
+    const blob = await zip.generateAsync({ type: "blob", compression: "DEFLATE", compressionOptions: { level: 6 }, mimeType: "application/zip" });
+    return { blob, notes: noteId.size, cards: cardId.size, media: mi, missing, decks: deckIds.size };
+  } finally { try { db.close(); } catch(e){} }
+}
+/** バイナリのファイルを保存する（Claude のアプリ内ならダウンロード機能、それ以外はブラウザのダウンロード） */
+async function offerBlob(filename, blob){
+  let dl = null; try { dl = window.claude ? await claude.use("downloads") : null; } catch(e){}
+  if (dl){
+    try { await dl.save({ filename, data: blob }); toast("書き出しました"); return; }
+    catch(e){ if (e && /declin|cancel|abort/i.test(String(e.code || e.message || ""))) return; }
+  }
+  const u = URL.createObjectURL(blob);
+  const a = h("a", { href: u, download: filename, style: "display:none" }); document.body.append(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(u), 60000);
+  toast("書き出しました（ダウンロードを確認してください）", 3500);
+}
+async function exportApkgDialog(did){
+  const d = S.decks[did]; if (!d) return;
+  const sub = subtreeIds(did), n = Object.values(S.cards).filter(c => sub.has(c.did)).length;
+  const sched = h("input", { type: "checkbox" });
+  const ok = await modal({ title: "Ankiで書き出す（.apkg）", body: h("div", {},
+      h("p", {}, h("b", {}, d.name), h("span", { class: "muted" }, `（サブデッキを含めてカード ${n} 枚）`)),
+      h("p", { class: "small" }, "カードの見た目（ノートタイプとCSS）・画像・サブデッキ・タグごと書き出します。Ankiで「ファイル → 読み込む」から開いてください。"),
+      h("div", { style: "margin-top:12px" }, h("label", {}, sched, " 学習の進み具合（スケジュール・復習履歴）も含める")),
+      h("p", { class: "muted small" }, "オフのままなら、すべて新規カードとして書き出します。記述カードの「答え合わせ」（入力して自動で採点）はKioku専用なので、Ankiでは問い→答えと解説を見るカードになります。")),
+    buttons: [{ label: "キャンセル", value: false }, { label: "書き出す", primary: true, value: true }] });
+  if (!ok) return;
+  const msg = h("div", { class: "progress" }, "準備中…");
+  const mask = h("div", { class: "mask" }, h("div", { class: "modal" }, h("h2", {}, "書き出し中"), msg, h("p", { class: "muted small" }, "画像が多いデッキでは数分かかることがあります。この画面のままお待ちください。")));
+  document.body.append(mask);
+  try {
+    const r = await buildApkg(did, { withSched: sched.checked }, async t => { msg.textContent = t; await sleep(0); });
+    mask.remove();
+    const dt = new Date(), ymd = `${dt.getFullYear()}${String(dt.getMonth() + 1).padStart(2, "0")}${String(dt.getDate()).padStart(2, "0")}`;
+    await offerBlob(`${d.name.replace(/::/g, "_").replace(/[\\/:*?"<>|]/g, "_")}-${ymd}.apkg`, r.blob);
+    if (r.missing) toast(`この端末で見つからない画像 ${r.missing} 件は入れられませんでした`, 4000);
+  } catch(e){
+    console.error(e); mask.remove();
+    modal({ title: "書き出せませんでした", body: h("p", {}, String(e && e.message || e)) });
+  }
 }
 async function resetAll(){
   if (!await confirmDlg("すべてのデッキ・カード・学習履歴を削除します。元に戻せません。先にバックアップを書き出すことをおすすめします。", "すべて削除", true)) return;
